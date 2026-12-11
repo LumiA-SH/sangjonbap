@@ -11,7 +11,7 @@ const names = {
 
 const labels = {
  enabled: '활성화',
- template: '게시 문구 ({character}, {provider}, {reward}, {quantity}, {rp}, {area}, {monster}, {clue}, {progress}, {result}, {event})',
+ template: '게시 문구 ({character}, {provider}, {reward}, {quantity}, {description}, {rp}, {area}, {monster}, {clue}, {progress}, {result}, {event})',
  visibility: '공개 범위',
  deduplicate: '중복 게시 방지',
  retryEnabled: '실패 재시도',

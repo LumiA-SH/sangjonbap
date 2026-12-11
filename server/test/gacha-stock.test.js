@@ -8,11 +8,16 @@ import {saveGachaStock} from '../src/modules/admin/gacha-stock.js';
 
 const rp = {id: '8', name: 'RP 물품', description: '추억을 적는 물품', is_active: true, transferable: true, usable: false, battle_usable: false, effect_type: null, effect_value: null, use_target: 'NONE', category: 'ETC'};
 // SQL transaction emulator: verifies write ordering and rollback, NOT PostgreSQL row locking.
-function fixture({stock = 1, currency = 2, failLog = false, item = rp, food = false, quantity = 1} = {}) {
-    let state = {character: {id: '1', hp: 100, max_hp: 100, blood: 100, max_blood: 100, ap: 10, max_ap: 10, currency, status: 'ALIVE', death_count: 0}, stock, inventory: 0, logs: []};
+function fixture({stock = 1, currency = 2, failLog = false, item = rp, food = false, quantity = 1, posting = false, failPost = false} = {}) {
+    let state = {character: {id: '1', name: '러너', hp: 100, max_hp: 100, blood: 100, max_blood: 100, ap: 10, max_ap: 10, currency, status: 'ALIVE', death_count: 0}, stock, inventory: 0, logs: [], posts: []};
     let snapshot; const calls = []; const rows = values => ({rows: values, rowCount: values.length});
     const client = {        
 release() {}, async query(raw, p = []) {            
+if (posting && raw.includes("config_key='operating_announcements'")) return rows([{config_value: {events: {gacha: {enabled: true, visibility: 'private'}}}}]);
+            if (raw.startsWith('insert into public.mastodon_event')) {
+                if (failPost) throw Error('injected outbox failure');
+                state.posts.push(p); return rows([{dedupe_key: p[3]}]);
+            }
 const dailyGateResult = dailyGateFixture(raw); if (dailyGateResult) return dailyGateResult;
             const sql = raw.replace(/\s+/g, ' ').trim(); calls.push(sql);
             if (sql === 'begin') {snapshot = structuredClone(state); return rows([]);}
@@ -104,4 +109,23 @@ test('configured quantity is granted once while a single award slot is consumed'
  assert.equal(r.reward.quantity,3);assert.equal(f.state().inventory,3);assert.equal(f.state().stock,1);
  assert.equal(f.state().logs[0].detail.reward.quantity,3);
  await assert.rejects(f.repo.drawGacha('u','4',key),e=>e.code==='DUPLICATE_REQUEST');assert.equal(f.state().inventory,3);
+});
+
+
+test('gacha explanation snapshot commits once with the awarded quantity and rolls back on queue failure', async () => {
+    const f = fixture({posting: true, quantity: 3, stock: 2});
+    const key = randomUUID();
+    const result = await f.repo.drawGacha('u', '4', key);
+    assert.equal(result.reward.quantity, 3);
+    assert.equal(result.reward.description, rp.description);
+    assert.equal(f.state().posts.length, 1);
+    assert.equal(JSON.parse(f.state().posts[0][10]).values.description, rp.description);
+    assert.match(f.state().posts[0][2], /×3/);
+    const before = structuredClone(f.state());
+    await assert.rejects(f.repo.drawGacha('u', '4', key), error => error.code === 'DUPLICATE_REQUEST');
+    assert.deepEqual(f.state(), before);
+    const failed = fixture({posting: true, failPost: true});
+    const original = structuredClone(failed.state());
+    await assert.rejects(failed.repo.drawGacha('u', '4', randomUUID()), /outbox failure/);
+    assert.deepEqual(failed.state(), original);
 });

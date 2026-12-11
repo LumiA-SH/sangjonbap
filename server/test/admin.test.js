@@ -98,6 +98,8 @@ test('admin routes deny guests and USER, re-read role/revocation; DEV production
     ];
 
     endpoints.push(
+        ['POST', '/admin/raid-helper/boss-attack/preview'],
+        ['POST', '/admin/raid-helper/boss-attack/apply'],
         ['GET', '/admin/storage'],
         ['PATCH', '/admin/storage/1'],
         ['GET', '/admin/clues'],

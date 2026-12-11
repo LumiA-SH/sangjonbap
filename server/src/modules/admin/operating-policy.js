@@ -36,7 +36,7 @@ export function validatePolicy(kind,v){
    if(name!=='investigation_progress'&&e.thresholds.length)invalid();
    if(e.enabled&&(!e.template.trim()||!e.visibility||(name==='investigation_progress'&&!e.thresholds.length)))invalid();
    if(e.retryEnabled&&(e.maxAttempts===null||e.retryMinutes===null))invalid();
-   if(/\{(?!recipe\}|character\}|provider\}|reward\}|quantity\}|rp\}|area\}|monster\}|clue\}|progress\}|result\}|event\})/.test(e.template))invalid();
+   if(/\{(?!recipe\}|character\}|provider\}|reward\}|quantity\}|description\}|rp\}|area\}|monster\}|clue\}|progress\}|result\}|event\})/.test(e.template))invalid();
   }
  }else if(kind==='homepage'){
   for(const k of ['enabled','publicOnly','excludeReplies','excludeBoosts'])bool(v[k]);

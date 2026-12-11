@@ -188,7 +188,7 @@ export function createGachaRepository(pool, {random} = {}) {
                     type: 'gacha',
                     key: requestKey,
                     characterId: before.id,
-                    values: {character: before.name, reward: item.name, quantity: String(selected.quantity)}
+                    values: {character: before.name, reward: item.name, quantity: String(selected.quantity), description: item.description || ''}
                 });
 
                 await commitGameTransaction(client);

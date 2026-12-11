@@ -142,10 +142,10 @@ function GachaResult({result, imageUrl}) {
           <div>
             <small>ACQUIRED ITEM</small>
             <strong>{result.reward?.name || '보상 정보 없음'}</strong>
+            {result.reward?.description && <p className="gacha-result-description">{result.reward.description}</p>}
             <span>획득 수량 × {result.reward?.quantity ?? 1}</span>
           </div>
         </div>
-        {result.reward?.description && <p className="gacha-result-description">{result.reward.description}</p>}
         <div className="gacha-result-summary">
           <div><span>사용 코인</span><strong>{coinText(result.price)}개</strong></div>
           <div><span>추첨 후 잔액</span><strong>{coinText(result.currency)}개</strong></div>

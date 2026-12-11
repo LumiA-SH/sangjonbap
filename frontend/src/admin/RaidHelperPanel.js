@@ -77,7 +77,17 @@ export default function RaidHelperPanel({onDenied}) {
     const [grade, setGrade] = useState('E');
     const [preview, setPreview] = useState(null);
 
+    const [bossAtk, setBossAtk] = useState('20');
+    const [bossAction, setBossAction] = useState('ATTACK');
+    const [bossMultiplier, setBossMultiplier] = useState('1');
+    const [defendable, setDefendable] = useState(true);
+    const [targets, setTargets] = useState({});
+    const [bossPreview, setBossPreview] = useState(null);
     const pending = useRef(false);
+
+    useEffect(() => {
+        setBossPreview(null);
+    }, [participants, bossAtk, bossAction, bossMultiplier, defendable, targets, maxHp, bossDef]);
 
     const selectedParticipant = participants.find(person => person.id === selectedId) || null;
     const canUseAbility = !selectedParticipant || selectedParticipant.hasAbility;
@@ -104,6 +114,7 @@ export default function RaidHelperPanel({onDenied}) {
             const response = await api('/admin/raid-helper');
 
             setBoss(response.boss);
+            setBossPreview(null);
 
             if (response.boss) {
                 setMaxHp(String(response.boss.maxHp));
@@ -134,6 +145,7 @@ export default function RaidHelperPanel({onDenied}) {
         if (pending.current) return;
 
         pending.current = true;
+        setBossPreview(null);
         setBusy(true);
         setError('');
 
@@ -380,6 +392,44 @@ export default function RaidHelperPanel({onDenied}) {
         });
     }
 
+
+    function calculateBoss(event) {
+        event.preventDefault();
+        if (!bossAtk.trim() || !bossMultiplier.trim()) {
+            setError('보스 ATK와 공격 배율을 입력하세요.');
+            return;
+        }
+        const selected = participants.filter(person => targets[person.id]).map(person => ({
+            id: person.id, name: person.name, atk: person.atk, def: person.def,
+            response: defendable ? targets[person.id] : 'HIT'
+        }));
+        request(async () => {
+            const result = await api('/admin/raid-helper/boss-attack/preview', {
+                method: 'POST', body: {
+                    action: bossAction, atk: Number(bossAtk),
+                    multiplier: bossAction === 'ATTACK' ? 1 : Number(bossMultiplier),
+                    defendable, participants: selected, requestKey: crypto.randomUUID()
+                }
+            });
+            setBoss(result.boss);
+            setPreview(null);
+            setBossPreview(result.preview);
+            setNotice('보스 공격 계산 완료. 실제 참가자 자원과 보스 HP는 변경되지 않았습니다.');
+        });
+    }
+
+    function applyCounter() {
+        if (!bossPreview) return;
+        request(async () => {
+            const result = await api('/admin/raid-helper/boss-attack/apply', {
+                method: 'POST', body: {calculationKey: bossPreview.calculationKey, requestKey: crypto.randomUUID()}
+            });
+            setBoss(result.boss);
+            setPreview(null);
+            setNotice('반격 피해 ' + result.appliedDamage + '을 보스 HP에 적용했습니다.');
+        });
+    }
+
     return (
         <div className="raid-helper">
             <p className="raid-helper-note">
@@ -618,6 +668,55 @@ export default function RaidHelperPanel({onDenied}) {
                         </button>
                     </div>
                 )}
+            </section>
+
+            <section className="raid-helper-card raid-helper-boss-attack">
+                <h3>보스 공격 · 참가자 대응 계산</h3>
+                <p className="raid-helper-description">등록된 참가자를 선택하여 피격·방어·반격을 계산합니다. 실제 참가자의 HP와 AP는 자동 차감하지 않습니다.</p>
+                <form onSubmit={calculateBoss}>
+                    <div className="raid-helper-participant-fields">
+                        <label>공격 유형<select value={bossAction} disabled={busy} onChange={e => setBossAction(e.target.value)}><option value="ATTACK">일반공격</option><option value="SPECIAL_ATTACK">특수공격</option></select></label>
+                        <label>보스 ATK<input type="number" min="0" max="1000000" step="1" required value={bossAtk} disabled={busy} onChange={e => setBossAtk(e.target.value)}/></label>
+                        <label>공격 배율<input type="number" min="0.01" max="1000" step="any" required value={bossAction === 'ATTACK' ? '1' : bossMultiplier} disabled={busy || bossAction === 'ATTACK'} onChange={e => setBossMultiplier(e.target.value)}/></label>
+                        <label className="raid-helper-ability-check"><input type="checkbox" checked={defendable} disabled={busy} onChange={e => {
+                            setDefendable(e.target.checked);
+                            if (!e.target.checked) setTargets(current => Object.fromEntries(Object.keys(current).map(id => [id, 'HIT'])));
+                        }}/>방어 가능</label>
+                    </div>
+                    <div className="raid-helper-form-actions">
+                        <button type="button" disabled={busy} onClick={() => setTargets(Object.fromEntries(participants.map(person => [person.id, targets[person.id] || 'HIT'])))}>전체 선택</button>
+                        <button type="button" disabled={busy} onClick={() => setTargets({})}>전체 선택 해제</button>
+                    </div>
+                    <div className="raid-helper-targets">
+                        {participants.map(person => <div className="raid-helper-target" key={person.id}>
+                            <label><input type="checkbox" checked={!!targets[person.id]} disabled={busy} onChange={e => {
+                                const checked = e.target.checked;
+                                setTargets(current => {
+                                    const next = {...current};
+                                    if (checked) next[person.id] = 'HIT';
+                                    else delete next[person.id];
+                                    return next;
+                                });
+                            }}/><span>{person.name}<small>ATK {person.atk} · DEF {person.def}</small></span></label>
+                            <select aria-label={person.name + ' 대응 행동'} value={targets[person.id] || 'HIT'} disabled={busy || !targets[person.id] || !defendable} onChange={e => setTargets(current => ({...current, [person.id]: e.target.value}))}>
+                                <option value="HIT">일반 피격</option><option value="DEFEND" disabled={!defendable}>방어</option>
+                            </select>
+                        </div>)}
+                    </div>
+                    <button type="submit" disabled={busy || !boss || boss.currentHp <= 0 || !participants.some(person => targets[person.id])}>선택 참가자 일괄 계산</button>
+                </form>
+                {bossPreview && <div className="raid-helper-preview" aria-live="polite">
+                    <div><span>전체 반격 피해량</span><strong>{bossPreview.totalCounterDamage.toLocaleString()}</strong></div>
+                    <div className="raid-helper-result-list">
+                        {bossPreview.results.map(row => <article key={row.id}>
+                            <h4>{row.name}</h4>
+                            <p>{row.response === 'DEFEND' ? '방어' : '일반 피격'} · 방어 {row.defended === null ? '해당 없음' : row.defended ? '성공' : '실패'}</p>
+                            <p>피격 피해 {row.damage.toLocaleString()} · 반격 피해 {row.counterDamage.toLocaleString()}</p>
+                        </article>)}
+                    </div>
+                    <p>예상 보스 HP: {Math.max(0, boss.currentHp - bossPreview.totalCounterDamage).toLocaleString()}</p>
+                    <button type="button" disabled={busy} onClick={applyCounter}>이 반격 합계를 보스 HP에 적용</button>
+                </div>}
             </section>
         </div>
     );

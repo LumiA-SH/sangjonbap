@@ -132,3 +132,77 @@ test('all supported event wakeups run only after commit; rollback, duplicate and
   enabled=false;inserted=true;await beginGameTransaction(client);await enqueueSystemEvent(client,event);await commitGameTransaction(client);assert.equal(wakes.length,1);
  }
 });
+
+import {gachaMessages, createSystemOutbox} from '../src/modules/mastodon-system/outbox.js';
+
+test('gacha descriptions preserve names and quantities, omit blanks and sanitize user text', () => {
+    const values = {character: '러너', reward: '기념품', quantity: '3', description: '<b>기억</b> @runner'};
+    const message = gachaMessages(values)[0];
+    assert.match(message, /기념품 ×3/);
+    assert.match(message, /기억 ＠runner/);
+    assert.ok(!message.includes('<b>'));
+    assert.ok(!gachaMessages({...values, description: null})[0].includes('undefined'));
+    assert.match(gachaMessages(values, '{character}: {reward}')[0], /×3/);
+    assert.equal(gachaMessages({...values, description: ''}, '{reward} ×{quantity}\n{description}')[0].trim().endsWith('×3'), true);
+});
+
+test('gacha posts split on item boundaries and shorten descriptions with a homepage notice', () => {
+    const values = {character: '러너', rewards: [
+        {name: '첫 물품', quantity: 2, description: '🍚'.repeat(2000)},
+        {name: '둘째 물품', quantity: 5, description: '두 번째 설명'.repeat(200)}
+    ]};
+    for (const limit of [140, 500, 1000]) {
+        const messages = gachaMessages(values, null, limit);
+        assert.equal(messages.length, 2);
+        assert.ok(messages.every(message => Array.from(message).length <= limit));
+        assert.match(messages[0], /첫 물품 ×2/);
+        assert.match(messages[1], /둘째 물품 ×5/);
+        assert.ok(messages.every(message => message.includes('전체 설명은 홈페이지에서 확인하세요.')));
+        assert.ok(!messages.join('').includes('�'));
+    }
+    assert.equal(gachaMessages({character: '러너', rewards: [{name: 'A', quantity: 1}, {name: 'B', quantity: 2}]}).length, 1);
+    assert.throws(() => gachaMessages(values, null, 10), /REQUIRED_TEXT/);
+});
+
+test('gacha queue snapshots full description and stable dedupe without posting during the game', async () => {
+    const inserts = [];
+    const client = {query: async (sql, params) => {
+        if (sql.includes('select config_value')) return {rows: [{config_value: {events: {gacha: {enabled: true, visibility: 'private'}}}}]};
+        inserts.push(params); return {rowCount: 1, rows: []};
+    }};
+    const event = {type: 'gacha', key: 'one-draw', values: {character: '러너', reward: '물품', quantity: '4', description: '설명'.repeat(1000)}};
+    await enqueueSystemEvent(client, event);
+    await enqueueSystemEvent(client, event);
+    assert.deepEqual(inserts[0], inserts[1]);
+    assert.ok(Array.from(inserts[0][2]).length <= 500);
+    assert.equal(JSON.parse(inserts[0][10]).values.description, event.values.description);
+});
+
+test('sender uses instance limit before prepare and never posts when limit lookup fails', async () => {
+    for (const available of [true, false]) {
+        let posts = 0, prepared = 0;
+        const finished = [];
+        const row = {id: '1', dedupe_key: 'gacha', message: 'preview', visibility: 'private', post_payload: {}};
+        const outbox = {claim: async () => row, prepare: async (item, limit) => {
+            assert.equal(limit, 140); prepared++; return {...item, message: 'bounded message'};
+        }, finish: async (...args) => finished.push(args)};
+        const fetcher = async (url, options) => {
+            if (url.endsWith('/verify_credentials')) return identity();
+            if (url.endsWith('/instance')) return available ? new Response(JSON.stringify({configuration: {statuses: {max_characters: 140}}})) : new Response('', {status: 503});
+            posts++; assert.equal(JSON.parse(options.body).status, 'bounded message');
+            return new Response('{"id":"456"}');
+        };
+        const result = await sendSystemPost(outbox, env, {fetcher});
+        assert.equal(posts, available ? 1 : 0);
+        assert.equal(prepared, available ? 1 : 0);
+        assert.equal(result.state, available ? 'SENT' : 'FAILED');
+        if (!available) assert.equal(finished[0][1].error, 'POST_LIMIT_UNAVAILABLE');
+    }
+});
+
+test('prepared gacha text is immutable on retry and refuses a reduced server limit', async () => {
+    const box = createSystemOutbox({connect: () => assert.fail('prepared text requires no SQL')});
+    const row = {message: 'x'.repeat(140), post_payload: {prepared: true, limit: 140}};
+    assert.equal(await box.prepare(row, 500), row);
+    await assert.rejects(box.prepare(row, 100), /LIMIT_CHANGED/);
+});

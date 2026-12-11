@@ -1,4 +1,6 @@
 .raid-helper {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
     display: grid;
     gap: 18px;
     max-width: 900px;
@@ -10,6 +12,7 @@
 }
 
 .raid-helper-card {
+    min-width: 0;
     padding: 20px;
     border: 1px solid #d7d3d0;
     border-radius: 9px;
@@ -61,6 +64,8 @@
 
 .raid-helper-form label input,
 .raid-helper-form label select {
+    min-width: 0;
+    max-width: 100%;
     width: 100%;
 }
 
@@ -220,6 +225,8 @@
 
 .raid-helper-participant-fields input:not([type="checkbox"]),
 .raid-helper-participant-fields select {
+    min-width: 0;
+    max-width: 100%;
     width: 100%;
 }
 
@@ -237,6 +244,7 @@
 }
 
 .raid-helper-ability-check input {
+    min-width: 0;
     width: auto;
     margin: 0;
 }
@@ -308,4 +316,59 @@
     .raid-helper-name-field {
         grid-column: 1 / -1;
     }
+}
+.raid-helper-boss-attack .raid-helper-targets {
+    display: grid;
+    gap: 8px;
+    margin: 16px 0;
+}
+
+.raid-helper-boss-attack .raid-helper-target {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px;
+    border: 1px solid #d7d3d0;
+    border-radius: 6px;
+}
+
+.raid-helper-boss-attack .raid-helper-target label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.raid-helper-boss-attack .raid-helper-target input {
+    min-width: 0;
+    width: auto;
+}
+
+.raid-helper-boss-attack .raid-helper-target small {
+    display: block;
+}
+
+.raid-helper-boss-attack .raid-helper-target select {
+    width: auto;
+    flex-shrink: 0;
+}
+
+.raid-helper-boss-attack .raid-helper-result-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    align-items: stretch;
+    gap: 10px;
+}
+
+.raid-helper-boss-attack .raid-helper-result-list article {
+    padding: 12px;
+    border: 1px solid #d7d3d0;
+    border-radius: 6px;
+    overflow-wrap: anywhere;
+}
+
+.raid-helper-boss-attack .raid-helper-result-list h4 {
+    margin: 0 0 8px;
 }

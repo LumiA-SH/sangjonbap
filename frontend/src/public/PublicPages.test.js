@@ -583,3 +583,48 @@ test('training presentation translates stats and reports actual capped growth an
   expect(trainingSummary({growth: {stat: 'atk', before: 39, after: 40}, reward: 1})).toBe('일일훈련 완료 · 공격력 +1 · 코인 +1');
   expect(trainingSummary({growth: null, reward: 1})).toBe('일일훈련 완료 · 능력치 상승 없음 · 코인 +1');
 });
+
+import RaidHelperPanel from '../admin/RaidHelperPanel';
+
+test('raid helper selects all targets, blocks defense when disabled and invalidates changed previews', async () => {
+    const storageKey = 'sangjonbap.raid-helper.participants.v1';
+    const old = window.localStorage.getItem(storageKey);
+    const participants = ['A', 'B'].map(id => ({id, name: id, atk: 30, def: 20, agi: 10, hasAbility: false, abilityGrade: null}));
+    window.localStorage.setItem(storageKey, JSON.stringify(participants));
+    const boss = {maxHp: 1000, currentHp: 1000, def: 10, version: 0};
+    api.mockImplementation(async (path, options) => {
+        if (path.endsWith('/boss-attack/preview')) return {boss, preview: {
+            calculationKey: 'saved-calculation', totalCounterDamage: 12,
+            results: options.body.participants.map(person => ({...person, defended: null, damage: 8, counterDamage: 6}))
+        }};
+        if (path.endsWith('/boss-attack/apply')) return {boss: {...boss, currentHp: 988, version: 1}, appliedDamage: 12};
+        return {boss};
+    });
+    try {
+        await act(async () => root.render(<RaidHelperPanel/>));
+        await act(async () => button('전체 선택').click());
+        const section = div.querySelector('.raid-helper-boss-attack');
+        expect(section.querySelectorAll('.raid-helper-target input:checked')).toHaveLength(2);
+        await act(async () => Simulate.change(section.querySelector('.raid-helper-target select'), {target: {value: 'DEFEND'}}));
+        await act(async () => Simulate.change(section.querySelector('.raid-helper-ability-check input'), {target: {checked: false}}));
+        expect([...section.querySelectorAll('.raid-helper-target select')].every(select => select.disabled && select.value === 'HIT')).toBe(true);
+        await act(async () => Simulate.submit(section.querySelector('form')));
+        const sent = api.mock.calls.find(([path]) => path.endsWith('/boss-attack/preview'))[1].body;
+        expect(sent.participants).toHaveLength(2);
+        expect(sent.participants.every(person => person.response === 'HIT')).toBe(true);
+        expect(section.querySelector('.raid-helper-preview')).not.toBeNull();
+        expect(api.mock.calls.some(([path]) => path.endsWith('/boss-attack/apply'))).toBe(false);
+        await act(async () => Simulate.change(section.querySelector('input[type="number"]'), {target: {value: '25'}}));
+        expect(section.querySelector('.raid-helper-preview')).toBeNull();
+        await act(async () => Simulate.submit(section.querySelector('form')));
+        await act(async () => button('이 반격 합계를 보스 HP에 적용').click());
+        expect(api.mock.calls.find(([path]) => path.endsWith('/boss-attack/apply'))[1].body.calculationKey).toBe('saved-calculation');
+        expect(section.querySelector('.raid-helper-preview')).toBeNull();
+        await act(async () => button('전체 선택 해제').click());
+        expect(section.querySelectorAll('.raid-helper-target input:checked')).toHaveLength(0);
+        expect(button('데미지 계산하기')).toBeDefined();
+    } finally {
+        if (old === null) window.localStorage.removeItem(storageKey);
+        else window.localStorage.setItem(storageKey, old);
+    }
+});

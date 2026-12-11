@@ -1,4 +1,19 @@
 const instance='https://survival-bob.site';
+const limits = new WeakMap();
+
+async function instanceLimit(fetcher) {
+  const cached = limits.get(fetcher);
+  if (cached && cached.expires > Date.now()) return cached.value;
+  let response = await fetcher(instance + '/api/v2/instance', {redirect: 'error', signal: AbortSignal.timeout(10000)});
+  if (response.status === 404) response = await fetcher(instance + '/api/v1/instance', {redirect: 'error', signal: AbortSignal.timeout(10000)});
+  if (!response.ok) throw Error('POST_LIMIT_UNAVAILABLE');
+  const data = await response.json();
+  const value = data.configuration?.statuses?.max_characters ?? data.max_toot_chars;
+  if (!Number.isInteger(value) || value < 1) throw Error('POST_LIMIT_UNAVAILABLE');
+  limits.set(fetcher, {value, expires: Date.now() + 300000});
+  return value;
+}
+
 // No environment file loading, logging, or frontend imports. Separate System token only.
 export async function sendSystemPost(outbox,env,{fetcher=fetch}={}) {
   if(env.MASTODON_SYSTEM_POSTING_ENABLED!=='true')return {state:'HOLD'};
@@ -11,7 +26,22 @@ export async function sendSystemPost(outbox,env,{fetcher=fetch}={}) {
     if(r.ok)account=await r.json();
   }catch{}
   if(String(account?.id)!==accountId||account?.username?.toLowerCase()!=='system')throw Error('SYSTEM_ACCOUNT_UNVERIFIED');
-  const row=await outbox.claim();if(!row)return {state:'IDLE'};
+  let row=await outbox.claim();if(!row)return {state:'IDLE'};
+  if (row.post_payload) {
+    let limit;
+    try {
+      limit = await instanceLimit(fetcher);
+    } catch {
+      await outbox.finish(row, {error: 'POST_LIMIT_UNAVAILABLE', retry: true});
+      return {state: 'FAILED', reason: 'POST_LIMIT_UNAVAILABLE'};
+    }
+    try {
+      row = await outbox.prepare(row, limit);
+    } catch {
+      await outbox.finish(row, {error: 'POST_PREPARATION_FAILED'});
+      return {state: 'FAILED', reason: 'POST_PREPARATION_FAILED'};
+    }
+  }
   let response;
   try{
     response=await fetcher(instance+'/api/v1/statuses',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
