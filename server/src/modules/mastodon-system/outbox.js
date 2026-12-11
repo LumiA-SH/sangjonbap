@@ -16,7 +16,7 @@ export function messageFor(type,values,template=defaults[type]) {
 }
 
 
-const gachaTemplate = '――――――\n{character} 님이 뽑기를 진행하였습니다.\n획득 물품｜{reward} ×{quantity}\n{description}\n――――――';
+const gachaTemplate = '{character} 님이 뽑기를 진행하였습니다.\n획득 물품｜{reward} ×{quantity}\n{description}';
 const omittedDescription = '… (전체 설명은 홈페이지에서 확인하세요.)';
 const textLength = value => Array.from(value).length;
 
