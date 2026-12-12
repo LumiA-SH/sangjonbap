@@ -162,6 +162,33 @@ export function createAdminRaidRepository(pool, {random = randomUnit} = {}) {
             return {boss: bossRow(result.rows[0])};
         },
 
+        async updateAdminRaidHp(actor, body) {
+            if (!integer(body?.currentHp, 0) || !integer(body.version, 0) ||
+                Object.keys(body).some(k => !['currentHp', 'version', 'requestKey'].includes(k))) {
+                invalid('현재 HP를 올바른 정수로 입력해 주세요.');
+            }
+            const key = requestKey(body);
+            return adminTransaction(pool, async client => {
+                await requireAdminRow(client, actor);
+                const boss = (await client.query('select * from public.raid_boss_state where id=1 for update')).rows[0];
+                await checkDuplicate(client, key);
+                if (!boss || boss.version !== body.version) {
+                    throw new AppError(409, 'RAID_STATE_CHANGED', '보스 상태가 변경되었습니다. 새로고침 후 다시 입력해 주세요.');
+                }
+                if (body.currentHp > boss.max_hp) invalid('현재 HP는 최대 HP를 초과할 수 없습니다.');
+                const {rows} = await client.query(
+                    'update public.raid_boss_state set current_hp=$1,version=version+1,updated_at=now() where id=1 returning *',
+                    [body.currentHp]
+                );
+                await writeActionLog(client, {
+                    adminUserId: actor, category: 'ADMIN', actionType: 'RAID_BOSS_HP_ADJUSTED',
+                    description: '레이드 보스 현재 HP 수동 수정',
+                    detail: {beforeHp: boss.current_hp, afterHp: body.currentHp}, requestKey: key
+                });
+                return {boss: bossRow(rows[0])};
+            });
+        },
+
         setupAdminRaid(actor, body) {
             if (!body || typeof body !== 'object' || Array.isArray(body) ||
                 Object.keys(body).some(k => !['maxHp', 'def', 'requestKey'].includes(k)) ||

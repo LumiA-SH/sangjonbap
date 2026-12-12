@@ -83,6 +83,20 @@ function raidFixture() {
         get boss() {return boss;}, get randomCalls() {return randomCalls;}, deny() {admin = false;}};
 }
 
+test('현재 HP만 수정하고 중복·구버전·범위 초과·비관리자를 차단한다', async () => {
+    const f = raidFixture();
+    const update = (currentHp, version, n) => f.repo.updateAdminRaidHp(1, {currentHp, version, requestKey: key(n)});
+    await update(0, 0, 1);
+    assert.equal(f.boss.current_hp, 0);
+    await assert.rejects(update(0, 0, 1), {code: 'DUPLICATE_REQUEST'});
+    await assert.rejects(update(20, 0, 2), {code: 'RAID_STATE_CHANGED'});
+    for (const hp of [-1, 1.5, 1001]) await assert.rejects(update(hp, 1, 3), {code: 'INVALID_RAID_INPUT'});
+    await update(750, 1, 4);
+    assert.deepEqual(f.boss, {max_hp: 1000, current_hp: 750, def: 10, version: 2});
+    f.deny();
+    await assert.rejects(update(1, 2, 5), {code: 'ADMIN_REQUIRED'});
+});
+
 test('계산은 HP 미변경, 저장 결과만 적용, 재난수·다른 관리자·중복 적용 차단', async () => {
     const f = raidFixture();
     const input = bossInput(); input.participants[0].response = 'DEFEND';

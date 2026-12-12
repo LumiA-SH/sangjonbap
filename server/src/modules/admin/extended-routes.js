@@ -28,6 +28,7 @@ export function mountExtendedAdminRoutes(router, repo) {
     router.post('/raid-helper/boss-attack/preview', async (req,res) => ok(res, await repo.previewAdminBossAttack(req.auth.user.id, req.body)));
     router.post('/raid-helper/boss-attack/apply', async (req,res) => ok(res, await repo.applyAdminBossAttack(req.auth.user.id, req.body)));
     router.get('/raid-helper', async (req,res) => ok(res, await repo.getAdminRaid()));
+    router.post('/raid-helper/current-hp', async (req,res) => ok(res, await repo.updateAdminRaidHp(req.auth.user.id, req.body)));
     router.post('/raid-helper/setup', async (req,res) => ok(res, await repo.setupAdminRaid(req.auth.user.id, req.body)));
     router.post('/raid-helper/preview', async (req,res) => ok(res, await repo.previewAdminRaid(req.body)));
     router.post('/raid-helper/apply', async (req,res) => ok(res, await repo.applyAdminRaid(req.auth.user.id, req.body)));

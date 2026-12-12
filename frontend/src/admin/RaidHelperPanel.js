@@ -296,6 +296,22 @@ export default function RaidHelperPanel({onDenied}) {
         setError('');
     }
 
+    function updateCurrentHp(event) {
+        event.preventDefault();
+        const currentHp = Number(event.currentTarget.elements.currentHp.value);
+        if (currentHp === boss.currentHp) return;
+        if (!window.confirm('보스 현재 HP를 ' + boss.currentHp + ' → ' + currentHp + '로 변경할까요?')) return;
+        request(async () => {
+            const result = await api('/admin/raid-helper/current-hp', {
+                method: 'POST',
+                body: {currentHp, version: boss.version, requestKey: crypto.randomUUID()}
+            });
+            setBoss(result.boss);
+            setPreview(null);
+            setNotice('보스 현재 HP를 수정했습니다.');
+        });
+    }
+
     function resetBoss(event) {
         event.preventDefault();
 
@@ -468,6 +484,15 @@ export default function RaidHelperPanel({onDenied}) {
                     </div>
                 ) : (
                     <p>보스 정보를 먼저 설정해 주세요.</p>
+                )}
+
+                {boss && (
+                    <form key={boss.version} className="raid-helper-form" onSubmit={updateCurrentHp}>
+                        <label>현재 HP
+                            <input name="currentHp" type="number" required min="0" max={boss.maxHp} step="1" defaultValue={boss.currentHp} disabled={busy}/>
+                        </label>
+                        <button type="submit" disabled={busy}>현재 HP 수정</button>
+                    </form>
                 )}
 
                 <details className="raid-helper-settings" open={!boss}>
