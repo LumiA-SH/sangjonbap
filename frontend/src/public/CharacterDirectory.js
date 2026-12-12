@@ -1,3 +1,4 @@
+import {ProfileInfo} from '../AdditionalProfile';
 import {useEffect,useRef,useState} from 'react';
 import {api} from '../api/client';
 import {publicAsset} from '../publicAsset';
@@ -186,6 +187,7 @@ export default function CharacterDirectory({
                                     <span className="badge">SURVIVOR PROFILE</span>
                                     <h3>{record.name}</h3>
                                     <CharacterInformation character={record}/>
+                                    <ProfileInfo character={record}/>
                                 </div>
                             </div>
 

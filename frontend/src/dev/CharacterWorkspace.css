@@ -338,6 +338,25 @@
     color: #650c13;
 }
 
+.survival-character-extra fieldset {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    margin: 0 0 12px;
+}
+
+.survival-character-extra fieldset label {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+}
+
+.survival-character-extra fieldset :is(input, select) {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
+
 .survival-character-extra-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

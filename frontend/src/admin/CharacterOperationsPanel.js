@@ -1,3 +1,4 @@
+import AdditionalProfile from '../AdditionalProfile';
 import InitialCharacterSettings from './InitialCharacterSettings';
 import CharacterDetailsEditor from './CharacterDetailsEditor';
 import {useContext,useEffect,useRef,useState} from 'react';
@@ -287,6 +288,11 @@ export default function CharacterOperationsPanel({onDenied,recordId,onOpen}) {
               </p>
 
               <div hidden={detailTab==='inventory'}>
+              {detailTab === 'base' && (
+                <AdditionalProfile key={data.character.id} character={data.character} admin disabled={busy}
+                  onSaved={profile => setData(current => current?.character.id === data.character.id
+                    ? {...current, character: {...current.character, ...profile}} : current)}/>
+              )}
               {data.character.initial_setup_complete===false?(
                   <InitialCharacterSettings
                       key={data.character.id}

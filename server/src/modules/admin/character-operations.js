@@ -1,3 +1,4 @@
+import {profileFields, saveProfile} from '../character/profile.js';
 import {validateInitialStats} from '../character/initial-stats.js';
 import {AppError} from '../../shared/http.js';
 import {
@@ -205,6 +206,25 @@ export function createAdminCharacterOperations(pool) {
             );
 
             return result.rows;
+        },
+
+        saveAdminProfile(actor, id, body) {
+            const key = requestKey(body);
+            const {requestKey: ignored, ...fields} = body;
+            const profile = profileFields(fields);
+            return adminTransaction(pool, async client => {
+                await requireAdminRow(client, actor);
+                const character = await lockCharacter(client, id);
+                if (!character) throw new AppError(404, 'CHARACTER_NOT_FOUND', '캐릭터가 없습니다.');
+                await checkDuplicate(client, key);
+                const saved = await saveProfile(client, id, profile);
+                await writeActionLog(client, {
+                    adminUserId: actor, category: 'ADMIN', actionType: 'CHARACTER_PROFILE_UPDATED',
+                    targetType: 'CHARACTER', targetId: id, description: '추가 프로필 수정',
+                    detail: {characterId: id}, requestKey: key
+                });
+                return {character: saved};
+            });
         },
 
         getAdminCharacter: id => read(pool, id),

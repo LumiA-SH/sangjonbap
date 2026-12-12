@@ -6,7 +6,7 @@ import {createMemoryRepository} from '../src/db/memory.js';
 import {createPostgresRepository} from '../src/modules/character/repository.js';
 import {createIsolatedPool as createPool} from './isolated-pool.js';
 
-test('search HTTP auth, query validation, safe shape, nullable profile and edit HOLD', async t => {
+test('search HTTP auth, query validation, safe shape, nullable profile and profile edits', async t => {
     const repo = createMemoryRepository('1');
     const config = {nodeEnv: 'development', provider: 'dev', userId: '1', loginKey: 'dev-test-only-key', origin: 'http://localhost:3000'};
     const server = createApp(config, repo).listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
@@ -22,6 +22,13 @@ test('search HTTP auth, query validation, safe shape, nullable profile and edit 
     const me = (await (await fetch(base + '/characters/me', {headers})).json()).data.character;
     for (const field of ['age', 'job', 'position', 'profile_url']) assert.equal(me[field], null);
     assert.equal((await fetch(base + '/characters/me/profile', {method: 'PATCH', headers, body: JSON.stringify({age: '25'})})).status, 400);
+    const profile = {age:'25', job:'의사', position:'M', profile_url:'https://example.org/'};
+    const save = patch => fetch(base + '/characters/me/profile', {method:'PATCH', headers, body:JSON.stringify({...profile,...patch})});
+    for (const patch of [{hp:0},{age:'-1'},{position:'X'},{profile_url:'javascript:alert(1)'}]) {
+        assert.equal((await save(patch)).status, 400);
+    }
+    assert.deepEqual((await (await save({})).json()).data.character, {...me,...profile});
+    assert.equal((await (await save({position:''})).json()).data.character.position, null);
     repo.searchCharacters = async () => {throw new Error('injected DB error');};
     const failure = await fetch(base + '/characters/search?q=a', {headers}); assert.equal(failure.status, 500);
     assert.equal(JSON.stringify(await failure.json()).includes('injected'), false);

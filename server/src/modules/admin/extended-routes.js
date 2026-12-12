@@ -225,6 +225,11 @@ export function mountExtendedAdminRoutes(router, repo) {
         ok(res, await repo.getAdminCharacter(req.params.id));
     });
 
+    router.patch('/characters/:id/profile', async (req, res) => {
+        id(req.params.id);
+        ok(res, await repo.saveAdminProfile(req.auth.user.id, req.params.id, req.body));
+    });
+
     router.patch('/characters/:id', async (req, res) => {
         id(req.params.id);
 

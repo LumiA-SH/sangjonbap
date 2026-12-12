@@ -1,3 +1,4 @@
+import {profileFields} from './profile.js';
 import {Router} from 'express';
 import {ok, AppError} from '../../shared/http.js';
 import {createCharacterService} from './service.js';
@@ -37,6 +38,10 @@ export function characterRoutes(repository, sessions,config={}) {
 
   router.patch('/me/profile', async (req, res) => {
     const body = req.body;
+    if (body && !Object.hasOwn(body, 'name')) {
+      const character = await repository.updateProfile(req.auth.user.id, profileFields(body));
+      return ok(res, {character: found(character)});
+    }
 
     if (!body || Array.isArray(body) || Object.keys(body).length !== 1 ||
         typeof body.name !== 'string' || body.name.trim().length < 1 || body.name.trim().length > 40) {

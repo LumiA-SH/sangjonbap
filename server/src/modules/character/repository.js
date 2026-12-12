@@ -1,3 +1,4 @@
+import {saveProfile} from './profile.js';
 import {beginGameTransaction, commitGameTransaction, rollbackGameTransaction} from '../../shared/daily-gate.js';
 import {lockCharacterByUser, changeCharacterResources, writeActionLog} from '../../shared/game.js';
 import {requireActionCharacter, requireNoActiveBattle} from '../../shared/actions.js';
@@ -48,6 +49,11 @@ export function createPostgresRepository(pool) {
           return null;
         }
 
+        if (!Object.hasOwn(patch, 'name')) {
+          const profile = await saveProfile(client, own.id, patch);
+          await commitGameTransaction(client);
+          return {...own, ...profile};
+        }
         requireActionCharacter(own,{allowNearDeath:true});
         await requireNoActiveBattle(client,own);
         const r = await client.query(

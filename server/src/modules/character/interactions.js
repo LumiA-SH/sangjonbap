@@ -130,7 +130,7 @@ export function createInteractionRepository(pool) {
 
   async getVisitorCharacter(id) {
    const result=await pool.query(`
-    select ${visitorColumns}
+    select ${visitorColumns}, c.age, c.job, c.position, c.profile_url
     from public.game_character c
     where ${visible} and c.id=$1
    `,[id]);

@@ -1,3 +1,4 @@
+import AdditionalProfile from '../AdditionalProfile';
 import {useContext,useEffect,useState} from 'react';
 import {api} from '../api/client';
 import {publicAsset} from '../publicAsset';
@@ -207,25 +208,8 @@ export default function CharacterPanel({
                         </span>
               </div>
 
-              <details className="survival-character-extra">
-                <summary>추가 프로필 정보</summary>
-
-                <dl className="survival-character-extra-grid">
-                  {[
-                    ['나이', character.age],
-                    ['직업', character.job],
-                    ['포지션', character.position],
-                    ['외부 프로필 URL', character.profile_url]
-                  ].map(([label, value]) => (
-                      <div key={label}>
-                        <dt>{label}</dt>
-                        <dd>{value ?? '미등록'}</dd>
-                      </div>
-                  ))}
-                </dl>
-
-                <p>신규 프로필 입력·수정은 고객 정책 확정 대기 중입니다.</p>
-              </details>
+              <AdditionalProfile key={character.id} character={character} disabled={busy}
+                onSaved={profile => onCharacter(current => current?.id === character.id ? {...current, ...profile} : current)}/>
 
               <details className="survival-character-extra">
                 <summary>캐릭터 이름 변경</summary>
