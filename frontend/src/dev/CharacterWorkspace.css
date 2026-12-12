@@ -338,6 +338,12 @@
     color: #650c13;
 }
 
+.survival-character-extra form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+}
+
 .survival-character-extra fieldset {
     min-width: 0;
     padding: 0;
@@ -352,6 +358,9 @@
 }
 
 .survival-character-extra fieldset :is(input, select) {
+    height: 44px;
+    margin: 0;
+    align-self: start;
     width: 100%;
     min-width: 0;
     box-sizing: border-box;
@@ -359,7 +368,9 @@
 
 .survival-character-extra-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    box-sizing: border-box;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
     margin: 0;
 }
@@ -664,7 +675,8 @@
     }
 
     .survival-character-extra-grid {
-        grid-template-columns: minmax(0, 1fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px 8px;
     }
 
     .survival-character-name-form {

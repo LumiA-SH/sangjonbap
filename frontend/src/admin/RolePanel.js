@@ -76,7 +76,7 @@ export default function RolePanel({onDenied}) {
     if (working.current) return;
 
     const enabled = !row.game_test_enabled;
-    const confirmMessage = `계정 ID ${row.id} (${row.character_name || '캐릭터 없음'}) 테스트 참여를 ${enabled ? '허용' : '해제'}합니까? 관리자 권한은 변경되지 않습니다.`;
+    const confirmMessage = `계정 ID ${row.id} (${row.character_name || '캐릭터 없음'}) 참여를 ${enabled ? '허용' : '해제'}합니까? 관리자 권한은 변경되지 않습니다.`;
 
     if (!window.confirm(confirmMessage)) return;
 
@@ -95,7 +95,7 @@ export default function RolePanel({onDenied}) {
       });
 
       await load();
-      setMessage('테스트 참여 설정 저장 완료');
+      setMessage('참여 설정 저장 완료');
     } catch (e) {
       error(e);
     } finally {
@@ -107,7 +107,7 @@ export default function RolePanel({onDenied}) {
   return (
       <section aria-label="관리자 권한 관리">
         
-        <p>관리자는 게임 테스트에 참여할 수 있습니다. 일반 러너는 테스트 참여 허용이 필요하며 관리자 권한과는 별개입니다.</p>
+        <p>관리자는 게임에 참여할 수 있습니다. 일반 러너는 참여 허용이 필요하며 관리자 권한과는 별개입니다.</p>
         <p>본인 권한 회수 및 마지막 활성 관리자 회수는 서버에서 거부합니다.</p>
 
         <form onSubmit={search}>
@@ -125,11 +125,11 @@ export default function RolePanel({onDenied}) {
               <li key={row.id}>
                 계정 ID {row.id} · {row.character_name || '캐릭터 없음'} · {displayLabel(row.role)} · {row.is_active ? '활성' : '비활성'}
                 <button disabled={busy} onClick={() => change(row)}>{row.role === 'ADMIN' ? '권한 회수' : '관리자 지정'}</button>
-                {' · 테스트 '}
-                {row.role === 'ADMIN' ? '관리자 허용' : row.game_test_enabled ? '허용' : '미지정'}
+                {' · '}
+                {row.role === 'ADMIN' ? '관리자 허용' : row.game_test_enabled ? '참여 허용' : '참여 미지정'}
 
                 {row.role !== 'ADMIN' && (
-                    <button disabled={busy || !row.is_active} onClick={() => testAccess(row)}>{row.game_test_enabled ? '테스트 참여 해제' : '테스트 참여 허용'}</button>
+                    <button disabled={busy || !row.is_active} onClick={() => testAccess(row)}>{row.game_test_enabled ? '참여 해제' : '참여 허용'}</button>
                 )}
               </li>
           ))}
