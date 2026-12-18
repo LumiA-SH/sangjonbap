@@ -66,7 +66,7 @@ export default function InventoryPanel({inventory = [], storage = [], cookingCat
           : selectedItem.usable && selectedItem.effect_type === 'BLOOD_PACK' && selectedItem.use_target === 'SELF' ? 'BLOOD_PACK'
               : null;
 
-  const mealLimitReached = !!selectedFood && Number(cookingCatalog?.dailyMealCount) >= Number(cookingCatalog?.dailyMealLimit);
+  const mealLimitReached = !!selectedFood && !selectedFood.effective_failure && Number(cookingCatalog?.dailyMealCount) >= Number(cookingCatalog?.dailyMealLimit);
   const canUse = !!useType && !disabled && !mealLimitReached && Number(selectedItem?.quantity) > 0;
 
   function changeTab(value) {
@@ -269,7 +269,7 @@ export default function InventoryPanel({inventory = [], storage = [], cookingCat
                         <div>
                           <h4>아이템 사용</h4>
                           <p>
-                            {useType === 'FOOD' ? `음식 섭취 · 오늘 식사 ${cookingCatalog.dailyMealCount}/${cookingCatalog.dailyMealLimit}회`
+                            {useType === 'FOOD' ? `${selectedFood.effective_failure ? '일일 섭취 횟수 미차감' : '음식 섭취'} · 오늘 식사 ${cookingCatalog.dailyMealCount}/${cookingCatalog.dailyMealLimit}회`
                                 : useType === 'BLOOD_PACK' ? `혈량 +${selectedItem.effect_value} · 1개 소모`
                                     : '현재 일반 인벤토리에서 사용할 수 있는 효과가 설정되지 않았습니다.'}
                           </p>

@@ -191,7 +191,6 @@ export function createCookingRepository(pool, {random = randomUnit} = {}) {
 
         async eatFood(userId, itemId, requestKey) {
             return transact(userId, requestKey, 'EAT', async (client, before) => {
-                if (before.daily_meal_count>=DAILY_MEAL_LIMIT) fail('DAILY_MEAL_LIMIT', '오늘 식사 횟수를 모두 사용했습니다.');
 
                 await lockItems(client,[itemId]);
 
@@ -201,6 +200,10 @@ export function createCookingRepository(pool, {random = randomUnit} = {}) {
                                                   where f.item_id=$1 for share of f`, [itemId])).rows[0];
 
                 if (!food) fail('FOOD_NOT_FOUND', '음식 설정이 없는 아이템입니다.', 404);
+                if (!food.effective_failure && before.daily_meal_count >= DAILY_MEAL_LIMIT) {
+                    fail('DAILY_MEAL_LIMIT', '오늘 식사 횟수를 모두 사용했습니다.');
+                }
+                const dailyMealCount = before.daily_meal_count + (food.effective_failure ? 0 : 1);
 
                 const quantities = await inventoryQuantities(client,before.id,[itemId]);
                 if ((quantities.get(String(itemId))||0)<1) fail('NOT_ENOUGH_FOOD', '음식을 보유하고 있지 않습니다.');
@@ -231,11 +234,11 @@ export function createCookingRepository(pool, {random = randomUnit} = {}) {
                 const after = await changeCharacterResources(client,before,{blood:food.effective_failure?0:(food.grade_recovery??food.blood_recovery)});
 
                 await client.query('update public.game_character set atk=$1,def=$2,agi=$3,daily_meal_count=$4 where id=$5',
-                    [stats.atk,stats.def,stats.agi,before.daily_meal_count+1,before.id]);
+                    [stats.atk,stats.def,stats.agi,dailyMealCount,before.id]);
 
                 return {
                     itemId,inventoryQuantity:inventory.after,bloodBefore:before.blood,blood:after.blood,
-                    isFailure:!!food.effective_failure,dailyMealCount:before.daily_meal_count+1,dailyMealLimit:DAILY_MEAL_LIMIT,
+                    isFailure:!!food.effective_failure,dailyMealCount,dailyMealLimit:DAILY_MEAL_LIMIT,
                     growth,stats,permanentStatCap:cap,
                     rpEffectText:food.effective_failure?failureRpText(food,random):(food.rp_effect_text??null)
                 };

@@ -135,3 +135,22 @@ test('NEAR_DEATH meal recovers; fixed +1 at 20%, cap 40 and fifth meal limit', a
  await assert.rejects(f.repo.cookRecipe('u','2',key,1),e=>e.code==='RECIPE_CONFIG_INVALID');
  assert.deepEqual(f.state(),before);
  });
+
+test('failure food still requires a living character outside battle', async () => {
+    for (const [options, code] of [[{status:'DEAD'}, 'CHARACTER_DEAD'], [{active:true}, 'BATTLE_ACTIVE']]) {
+        const f = fixture({...options, foodCount:5, food:{effective_failure:true}});
+        await assert.rejects(f.repo.eatFood('u', '3', key), {code});
+    }
+});
+
+test('grade growth thresholds remain 15/20/25 percent with one point growth', async () => {
+    for (const rate of [15, 20, 25]) {
+        const food = {grade_id: 1, grade_growth_rate: rate, grade_recovery: 12};
+        for (const roll of [rate / 100 - 0.001, rate / 100]) {
+            const f = fixture({atk: 10, food, random: () => roll});
+            const meal = await f.repo.eatFood('u', '3', key);
+            assert.equal(meal.stats.atk, roll < rate / 100 ? 11 : 10);
+            assert.equal(meal.blood, 62);
+        }
+    }
+});

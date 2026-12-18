@@ -1,3 +1,5 @@
+import CookingPanel from '../dev/CookingPanel';
+import InventoryPanel from '../dev/InventoryPanel';
 import {statName, trainingSummary} from '../dev/actionPresentation';
 import BattlePanel from '../dev/BattlePanel';
 import EventFeed from './EventFeed';
@@ -626,5 +628,20 @@ test('raid helper selects all targets, blocks defense when disabled and invalida
     } finally {
         if (old === null) window.localStorage.removeItem(storageKey);
         else window.localStorage.setItem(storageKey, old);
+    }
+});
+
+test.each([CookingPanel, InventoryPanel])('meal limit and failure food exceptions in %p', async Panel => {
+    for (const [failure, count, status, battle, enabled] of [
+        [true, 5, 'ALIVE', false, true], [false, 5, 'ALIVE', false, false],
+        [false, 4, 'ALIVE', false, true], [true, 5, 'NEAR_DEATH', false, true],
+        [true, 5, 'DEAD', false, false], [true, 5, 'ALIVE', true, false]
+    ]) {
+        const item = {item_id:'3', name:'식사', category:'FOOD', quantity:1, effective_failure:failure};
+        const catalog = {dailyMealCount:count, dailyMealLimit:5, foods:[item], recipes:[]};
+        const character = {status, in_active_battle:battle};
+        await act(async () => root.render(<Panel catalog={catalog} cookingCatalog={catalog} inventory={[item]} character={character} activeBattle={battle}/>));
+        expect(button('식사하기').disabled).toBe(!enabled);
+        expect(div.textContent.includes('일일 섭취 횟수 미차감')).toBe(failure);
     }
 });

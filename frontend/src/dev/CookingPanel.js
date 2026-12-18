@@ -212,13 +212,13 @@ export default function CookingPanel({catalog, inventory = [], activeBattle, bat
                       </div>
 
                       <div className="cooking-food-effects">
-                        <span>혈량 회복 <strong>+{food.blood_recovery}</strong></span>
-                        {food.stat_growth_enabled ? (
+                        <span>혈량 회복 <strong>+{food.effective_failure ? 0 : food.blood_recovery}</strong></span>
+                        {food.effective_failure ? <span>실패 요리 · 일일 섭취 횟수 미차감</span> : food.stat_growth_enabled ? (
                             <span>{statName(food.stat_growth_target)} <strong>+{food.stat_growth_value}</strong> · 성장 확률 {food.stat_growth_rate}%</span>
-                        ) : <span>{food.effective_failure ? '실패 음식' : '능력치 성장 없음'}</span>}
+                        ) : <span>능력치 성장 없음</span>}
                       </div>
 
-                      <button type="button" disabled={blocked || mealBlocked} onClick={() => perform(`/cooking/foods/${food.item_id}/eat`, false, `${food.name} 섭취`)}>
+                      <button type="button" disabled={blocked || (mealBlocked && !food.effective_failure)} onClick={() => perform(`/cooking/foods/${food.item_id}/eat`, false, `${food.name} 섭취`)}>
                         식사하기
                       </button>
                     </article>

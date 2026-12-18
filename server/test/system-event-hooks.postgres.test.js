@@ -8,7 +8,6 @@ import {createDiceRepository} from '../src/modules/dice/repository.js';
 import {enqueueOpenAreas,enqueueProgressEvents} from '../src/modules/mastodon-system/jobs.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {createIsolatedPool} from './isolated-pool.js';
 import {changeCharacterResources} from '../src/shared/game.js';
@@ -30,7 +29,6 @@ test('real game event hooks commit and rollback together', {skip: !process.env.I
         const tables = (await raw.query("select tablename from pg_tables where schemaname='public'")).rows;
         for (const {tablename} of tables) {assert.match(tablename, /^[a-z_]+$/); await raw.query(`create table ${schema}.${tablename}(like public.${tablename} including all)`);}
         await raw.query(`insert into ${schema}.system_config select * from public.system_config`);
-        await pool.query(fs.readFileSync(new URL('../../supabase/migrations/20261115110543_mastodon_delivery.sql', import.meta.url), 'utf8'));
         await pool.query('alter table public.food_grade add column if not exists stat_growth_rate numeric default 20');
         await pool.query('create table if not exists public.area_recipe(area_id bigint,recipe_id bigint,weight integer default 1,drop_rate numeric default 0,primary key(area_id,recipe_id))');
         await pool.query(`create view public.investigation_progress as select a.id area_id,0::numeric investigation_rate,0::bigint discovered_count,0::bigint total_count from public.area a`);
@@ -60,7 +58,9 @@ test('real game event hooks commit and rollback together', {skip: !process.env.I
         const food = (await pool.query("insert into public.item(name,category) values('실패 음식','FOOD') returning *")).rows[0];
         await pool.query("insert into public.food_config(item_id,is_failure,rp_effect_text,rp_effect_texts) values($1,true,'기존 문구',ARRAY['선택된 RP','다른 RP'])", [food.id]);
         await pool.query('insert into public.inventory(character_id,item_id,quantity) values($1,$2,2)', [a.c.id, food.id]);
+        await pool.query('update public.game_character set daily_meal_count=5 where id=$1', [a.c.id]);
         const cooking = createCookingRepository(pool, {random: () => 0}); const meal = await cooking.eatFood(a.u.id, food.id, randomUUID()); assert.equal(await count('failure_food'), 1);
+        assert.equal(meal.dailyMealCount, 5);
         assert.ok((await pool.query("select message from public.mastodon_event where event_type='failure_food'")).rows[0].message.includes(meal.rpEffectText));
         const area = (await pool.query("insert into public.area(name,is_open,encounter_rate) values('구역',true,0) returning *")).rows[0];
         const clue = (await pool.query("insert into public.clue(area_id,title,content,is_public) values($1,'비밀 제목','스포일러 내용',true) returning *", [area.id])).rows[0];
@@ -89,7 +89,8 @@ test('real game event hooks commit and rollback together', {skip: !process.env.I
         await pool.query('alter table public.monster_drop add column if not exists ingredient_role text');
         const monster=(await pool.query("insert into public.monster(name,max_hp,atk,def,agi) values('테스트 마물',10,1,1,1) returning *")).rows[0];
         await pool.query("insert into public.monster_action(monster_id,name,action_type,probability) values($1,'공격','ATTACK',100)",[monster.id]);
-        await pool.query("insert into public.monster_drop(monster_id,item_id,drop_rate,is_ingredient,ingredient_role) values($1,$2,100,true,'BASE')",[monster.id,item.id]);
+        const ingredient = (await pool.query("insert into public.item(name,category) values('기본 식재료','MATERIAL') returning id")).rows[0];
+        await pool.query("insert into public.monster_drop(monster_id,item_id,drop_rate,is_ingredient,ingredient_role) values($1,$2,100,true,'BASE')",[monster.id,ingredient.id]);
         const discoverers=await Promise.all([actor('발견1'),actor('발견2')]);const areas=[];
         for(const x of discoverers){const ar=(await pool.query("insert into public.area(name,is_open,encounter_rate) values($1,true,100) returning *",[x.c.name+' 구역'])).rows[0];areas.push(ar);await pool.query('insert into public.area_monster(area_id,monster_id,weight) values($1,$2,1)',[ar.id,monster.id]);await pool.query("insert into public.investigation_result(area_id,result_grade,result_text,is_unique,investigation_rate_value) values($1,'NORMAL','조사',false,0)",[ar.id]);}
         const battles=createBattleRepository(pool,{random:()=>0});const explorer=createInvestigationRepository(pool,{battleRepository:battles,random:()=>0});

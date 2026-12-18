@@ -84,6 +84,27 @@ character: await get(),
             await pool.query('update public.game_character set ap=10 where id=$1', [characters[0]]);
             await pool.query('update public.recipe set result_quantity=3,success_rate=50,failure_item_id=null where id=$1', [recipeId]); await rejects(cook(), 'RECIPE_CONFIG_INVALID');
         });
+        await scenario('recipe failure food consumes one item without spending meals or changing stats', async () => {
+            for (const count of [0, 4, 5]) {
+                await pool.query('update public.game_character set daily_meal_count=$1 where id=$2', [count, characters[0]]);
+                const before = await get();
+                const key = randomUUID();
+                const meal = await eat(key, 0, items[3]);
+                assert.equal(meal.isFailure, true);
+                assert.equal(meal.dailyMealCount, count);
+                assert.equal(meal.growth, null);
+                const after = await get();
+                for (const field of ['daily_meal_count','blood','hp','ap','atk','def','agi','status']) assert.equal(after[field], before[field]);
+                const log = (await pool.query('select detail from public.action_log where request_key=$1', [key])).rows[0];
+                assert.equal(log.detail.dailyMealCount, count);
+                await rejects(eat(key, 0, items[3]), 'DUPLICATE_REQUEST');
+            }
+            for (let left = 6; left >= 0; left--) {
+                assert.equal((await eat(undefined, 0, items[3])).inventoryQuantity, left);
+            }
+            await rejects(eat(undefined, 0, items[3]), 'NOT_ENOUGH_FOOD');
+            assert.equal((await get()).daily_meal_count, 5);
+        });
         await scenario('blood clamps, fixed ATK growth clamps and never changes another stat at cap', async () => {
             await pool.query('update public.game_character set blood=90,atk=39 where id=$1', [characters[0]]);
             let r = await eat(); assert.equal(r.blood, 100); assert.equal(r.growth.amount, 1); assert.equal(r.stats.atk, 40);
@@ -123,6 +144,11 @@ character: await get(),
                 await pool.query('update public.game_character set status=$1,hp=$3,blood=$4 where id=$2', [status, characters[0], status === 'DEAD' ? 0 : 100, status === 'NEAR_DEATH' ? 0 : 50]);
                 if (status === 'DEAD') await rejects(learn(), code); else assert.equal((await learn()).learned, true);
                 await rejects(cook(), code);
+                if (status === 'DEAD') await rejects(eat(undefined, 0, items[3]), code);
+                else {
+                    await eat(undefined, 0, items[3]);
+                    assert.equal((await get()).status, 'NEAR_DEATH');
+                }
                 if (status === 'DEAD') await rejects(eat(), code); else assert.equal((await eat()).dailyMealCount, 1);
             }
             await pool.query("update public.game_character set status='ALIVE' where id=$1", [characters[0]]);
@@ -142,6 +168,8 @@ release: () => c.release(), query(sql, args) {
 });
             let before = await snapshot(); await assert.rejects(faulty.learnRecipe(users[0], recipeId, randomUUID()), /injected/); assert.deepEqual(await snapshot(), before);
             await learn(); before = await snapshot(); await assert.rejects(faulty.cookRecipe(users[0], recipeId, randomUUID()), /injected/); assert.deepEqual(await snapshot(), before);
+            await assert.rejects(faulty.eatFood(users[0], items[3], randomUUID()), /injected/);
+            assert.deepEqual(await snapshot(), before);
             await assert.rejects(faulty.eatFood(users[0], items[2], randomUUID()), /injected/); assert.deepEqual(await snapshot(), before);
         });
         await scenario('transaction-isolated settings: cost/cap changes and missing/invalid values', async () => {
