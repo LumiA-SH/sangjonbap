@@ -16,9 +16,9 @@ export default function ContentAdminPanel({kind, onDenied}) {
  const [message, setMessage] = useState('');
  const [busy, setBusy] = useState(false);
  const pending = useRef(false);
- const isEvent = kind === 'schedule';
- const addLabel = isEvent ? '이벤트 추가' : kind === 'notice' ? '공지 추가' : '안내 항목 추가';
- const saveLabel = isEvent ? '이벤트 저장' : kind === 'notice' ? '공지 저장' : '안내 저장';
+ const isSchedule = kind === 'schedule';
+ const addLabel = isSchedule ? '일정 추가' : kind === 'notice' ? '공지 추가' : '안내 항목 추가';
+ const saveLabel = isSchedule ? '일정 저장' : kind === 'notice' ? '공지 저장' : '안내 저장';
 
  async function work(f) {
   if (pending.current) return;
@@ -61,16 +61,28 @@ export default function ContentAdminPanel({kind, onDenied}) {
  const editor = (row, index) => (
      <fieldset disabled={busy}>
       <legend>
-       {index === null ? (isEvent ? '기본 이벤트' : '전체 안내') : (isEvent ? '이벤트 ' : '항목 ') + (index + 1)}
+       {index === null ? (isSchedule ? '기본 일정' : '전체 안내') : (isSchedule ? '일정 ' : '항목 ') + (index + 1)}
       </legend>
 
+      {isSchedule && (
+          <div className="schedule-category" role="group" aria-label="일정 분류">
+           <span>일정 분류</span>
+           {['이벤트', '스토리'].map(category => (
+               <button key={category} type="button" aria-pressed={(row.category || '이벤트') === category} onClick={() => update(index, 'category', category)}>
+                {category}
+               </button>
+           ))}
+           {row.category === '공지' && <small>현재 공지로 등록되어 있습니다. 선택하면 분류가 변경됩니다.</small>}
+          </div>
+      )}
+
       <label>
-       {isEvent ? '이벤트 제목' : '제목'}
+       {isSchedule ? '일정 제목' : '제목'}
        <input maxLength={100} required={row.published} value={row.title} onChange={e => update(index, 'title', e.target.value)}/>
       </label>
 
       <label>
-       {isEvent ? '이벤트 내용' : '내용'}
+       {isSchedule ? '일정 내용' : '내용'}
        <textarea rows={12} maxLength={3000} value={row.body} onChange={e => update(index, 'body', e.target.value)}/>
       </label>
 
@@ -86,7 +98,7 @@ export default function ContentAdminPanel({kind, onDenied}) {
           </label>
       )}
 
-      {isEvent && (
+      {isSchedule && (
           <>
            {['startAt', 'endAt'].map(key => (
                <label key={key}>
@@ -101,7 +113,7 @@ export default function ContentAdminPanel({kind, onDenied}) {
           <button type="button" onClick={() => setDraft(old => ({
            ...old,
            items: old.items.filter((_, i) => i !== index)
-          }))}>{isEvent ? '이벤트 제거' : '항목 제거'}</button>
+          }))}>{isSchedule ? '일정 제거' : '항목 제거'}</button>
       )}
      </fieldset>
  );
@@ -110,7 +122,7 @@ export default function ContentAdminPanel({kind, onDenied}) {
   e.preventDefault();
 
   await work(async () => {
-   if (!window.confirm(isEvent ? '변경 전후와 공개 범위를 확인하고 이벤트를 저장합니까?' : '변경 전후와 공개 범위를 확인하고 안내를 저장합니까?')) return;
+   if (!window.confirm(isSchedule ? '변경 전후와 공개 범위를 확인하고 일정을 저장합니까?' : '변경 전후와 공개 범위를 확인하고 안내를 저장합니까?')) return;
 
    const r = await api('/admin/content/' + kind, {
     method: 'PATCH',
@@ -138,7 +150,7 @@ export default function ContentAdminPanel({kind, onDenied}) {
      body: '',
      published: false,
      order: old.items.length,
-     ...(isEvent ? {startAt: null, endAt: null} : {})
+     ...(isSchedule ? {startAt: null, endAt: null, category: '이벤트'} : {})
     }
    ]
   }));
@@ -151,8 +163,8 @@ export default function ContentAdminPanel({kind, onDenied}) {
 
       <p>본문은 일반 텍스트로 표시합니다. 미등록 내용은 작성하지 않았으며, 비공개 항목은 방문자에게 전달하지 않습니다. 전체 내용은 UTF-8 12KB, 항목은 최대 20개입니다.</p>
 
-      {isEvent && (
-          <p>공개한 항목은 러닝 일정에 이벤트로 표시됩니다. 시작 시각 포함·종료 시각 제외로 표시합니다. 마지막 날 전체를 포함하려면 다음 날 00:00을 종료로 입력하세요. 이벤트는 게임 시작일·자정 초기화·Maintenance와 별개입니다.</p>
+      {isSchedule && (
+          <p>일정마다 이벤트 또는 스토리를 선택하세요. 공개한 항목만 러닝 일정에 표시됩니다. 시작 시각 포함·종료 시각 제외로 표시합니다. 마지막 날 전체를 포함하려면 다음 날 00:00을 종료로 입력하세요. 일정은 게임 시작일·자정 초기화·Maintenance와 별개입니다.</p>
       )}
 
       {draft && (
@@ -173,7 +185,7 @@ export default function ContentAdminPanel({kind, onDenied}) {
            </details>
 
            <button disabled={busy}>{saveLabel}</button>
-           <section className="admin-content-preview"><h4>게시 미리보기</h4>{[...(['system','notice'].includes(kind)?[]:[draft]),...(draft.items||[])].map((row,i)=><article key={row.id||i}><h3>{row.title||'제목 없음'}</h3><small>{row.published?'공개':'비공개'}</small><p style={{whiteSpace:'pre-wrap'}}>{row.body||'본문 없음'}</p></article>)}</section>
+           <section className="admin-content-preview"><h4>게시 미리보기</h4>{[...(['system','notice'].includes(kind)?[]:[draft]),...(draft.items||[])].map((row,i)=><article key={row.id||i}><h3>{row.title||'제목 없음'}</h3><small>{isSchedule && (row.category || '이벤트') + ' · '}{row.published?'공개':'비공개'}</small><p style={{whiteSpace:'pre-wrap'}}>{row.body||'본문 없음'}</p></article>)}</section>
           </form>
       )}
 

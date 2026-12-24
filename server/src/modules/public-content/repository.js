@@ -42,25 +42,12 @@ export function validateContent(kind,v){
 }
 export const scheduleState=(start,end,now)=>now<contentTime(start)?'UPCOMING':now>=contentTime(end)?'ENDED':'ONGOING';
 const version=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
-// Calendar previews never expose unpublished event content or management fields.
-function calendarEvents(items, now) {
- return items.filter(item => item.active === true).map(({title, body, startAt, endAt}) => {
-  const upcoming = startAt && now < contentTime(startAt);
-  const ended = endAt && now >= contentTime(endAt);
-  const state = upcoming ? 'UPCOMING' : ended ? 'ENDED' : 'ONGOING';
-  return {title, startAt, endAt, state, ...(state === 'ONGOING' ? {body} : {})};
- });
-}
 
 export function createPublicContentRepository(pool){
- async function read(c, kind, lock = false, includeEvents = false) {
+ async function read(c, kind, lock = false) {
   kindCheck(kind);
-  const events = includeEvents
-   ? ", (select config_value->'items' from public.system_config where config_key='public_events') as events"
-   : '';
   const row = (await c.query(
-   'select config_value,clock_timestamp() server_now' + events +
-   ' from public.system_config where config_key=$1' + (lock ? ' for update' : ''), ['public_' + kind]
+   'select config_value,clock_timestamp() server_now from public.system_config where config_key=$1' + (lock ? ' for update' : ''), ['public_' + kind]
   )).rows[0];
   if (!row) fail('공개 안내 설정이 설치되지 않았습니다.', 'CONTENT_NOT_CONFIGURED', 503);
   return row;
@@ -71,7 +58,7 @@ export function createPublicContentRepository(pool){
  return adminTransaction(pool,async c=>{await requireAdminRow(c,actor);await checkDuplicate(c,key);const row=await read(c,kind,true);if(body.expectedVersion!==version(row.config_value))fail('다른 관리자가 수정했습니다. 다시 조회하세요.','CONTENT_CHANGED',409);
  await c.query('update public.system_config set config_value=$2::jsonb where config_key=$1',['public_'+kind,JSON.stringify(content)]);
  await writeActionLog(c,{adminUserId:actor,category:'ADMIN',actionType:'PUBLIC_CONTENT_UPDATE',description:'공개 안내 수정',detail:{kind,before:row.config_value,after:content},requestKey:key});return {content,version:version(content)};});},
- async getPublicContent(kind){const row=await read(pool,kind,false,kind==='schedule'),v=validateContent(kind,row.config_value),now=new Date(row.server_now).getTime();
+ async getPublicContent(kind){const row=await read(pool,kind),v=validateContent(kind,row.config_value),now=new Date(row.server_now).getTime();
  const items=()=>v.items.filter(x=>x.published).sort((a,b)=>a.order-b.order||a.id.localeCompare(b.id));
  let content=null;
  if(kind==='world'&&v.published)content={title:v.title,body:v.body};
@@ -79,9 +66,7 @@ export function createPublicContentRepository(pool){
  if (kind === 'schedule' && v.published) {
   content = {...publicSchedule(v, now), items: items().map(row => ({id: row.id, ...publicSchedule(row, now)}))};
  }
- const result = {content, serverNow:new Date(row.server_now).toISOString()};
- if (kind === 'schedule') result.events = calendarEvents(row.events || [], now);
- return result;
+ return {content, serverNow:new Date(row.server_now).toISOString()};
  }
  };
 }

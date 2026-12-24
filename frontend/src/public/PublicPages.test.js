@@ -511,30 +511,42 @@ test('event banner opens detail, list cards open detail, detail returns to list'
  await act(async()=>root.render(<EventFeed recordId="1" onBack={back}/>));expect(div.textContent).toContain('첫 줄');await act(async()=>Simulate.click(div.querySelector('button')));expect(back).toHaveBeenCalled();
  window.location.hash='#game/feed-event?record=1';expect(readLocation().record).toBe('1');window.location.hash='';
 });
-test('admin event guide and story registration keep their original routes', async () => {
+test('running schedule category buttons select independently without submitting the form', async () => {
  const menus = new Map(adminMenus);
- expect(menus.get('guide-schedule')).toBe('이벤트 관리');
- expect(menus.get('events')).toBe('스토리 관리');
+ expect(menus.get('guide-schedule')).toBe('러닝 일정 관리');
+ expect(menus.get('events')).toBe('이벤트 관리');
  const content = {title:'기존 항목', body:'', startAt:null, endAt:null, published:false, category:'공지', items:[]};
  api.mockResolvedValue({content, version:'v1'});
  await act(async () => root.render(<ContentAdminPanel kind="schedule"/>));
  expect(api).toHaveBeenCalledWith('/admin/content/schedule');
- expect(button('이벤트 저장')).toBeTruthy();
- await act(async () => Simulate.click(button('이벤트 추가')));
- expect(button('이벤트 제거')).toBeTruthy();
- await act(async () => Simulate.click(button('이벤트 제거')));
+ expect(button('일정 저장')).toBeTruthy();
+ await act(async () => Simulate.click(button('일정 추가')));
+ expect(button('일정 제거')).toBeTruthy();
+ const groups = div.querySelectorAll('[aria-label="일정 분류"]');
+ expect(groups).toHaveLength(2);
+ const [event, story] = groups[1].querySelectorAll('button');
+ expect(event.getAttribute('aria-pressed')).toBe('true');
+ expect(story.type).toBe('button');
+ await act(async () => Simulate.click(story));
+ expect(story.getAttribute('aria-pressed')).toBe('true');
+ expect(event.getAttribute('aria-pressed')).toBe('false');
+ await act(async () => Simulate.click(groups[0].querySelector('button')));
+ expect(story.getAttribute('aria-pressed')).toBe('true');
+ expect(api).toHaveBeenCalledTimes(1);
  await act(async () => Simulate.submit(div.querySelector('form')));
  expect(api).toHaveBeenLastCalledWith('/admin/content/schedule', expect.objectContaining({
-  method:'PATCH', body:expect.objectContaining({content})
+  method:'PATCH', body:expect.objectContaining({content:expect.objectContaining({
+   category:'이벤트', items:[expect.objectContaining({category:'스토리'})]
+  })})
  }));
 });
 
 test('event admin uploads files and saves independently of notices',async()=>{
  api.mockResolvedValue({records:[],version:'v1'});const open=jest.fn();
  await act(async()=>root.render(<EventAdminPanel recordId="new" onOpen={open}/>));
- expect(button('스토리 등록')).toBeTruthy();
- expect(div.querySelector('h3').textContent).toBe('스토리 등록');
- expect(div.textContent).toContain('스토리 제목');
+ expect(button('이벤트 등록')).toBeTruthy();
+ expect(div.querySelector('h3').textContent).toBe('이벤트 등록');
+ expect(div.textContent).toContain('이벤트 제목');
  expect(div.querySelector('input[type=file]')).not.toBeNull();expect(div.querySelector('input[type=url]')).toBeNull();
  const title=div.querySelector('input[maxlength="100"]'),body=div.querySelector('textarea');
  await act(async()=>{Simulate.change(title,{target:{value:'이벤트 제목'}});Simulate.change(body,{target:{value:'본문'}});});
@@ -692,7 +704,8 @@ test('calendar handles leap day, multiple items, UTC midnight in Korea and end-e
  expect(selected().textContent).toBe('29');
  expect(div.querySelector('aside h2').textContent).toContain('2월 29일 (목)');
  expect(div.querySelectorAll('aside article')).toHaveLength(2);
- expect(div.querySelectorAll('aside article.k1')).toHaveLength(2);
+ expect(div.querySelector('aside article.k0 .tag').textContent).toBe('스토리');
+ expect(div.querySelector('aside article.k2').textContent).toContain('상세');
  expect(div.querySelector('aside').textContent).toContain('상세');
  await act(async () => Simulate.click(div.querySelector('[aria-label="다음 달"]')));
  expect(div.querySelector('aside h2').textContent).toContain('3월 1일 (금)');
@@ -705,20 +718,22 @@ test('calendar handles leap day, multiple items, UTC midnight in Korea and end-e
  expect(api).toHaveBeenCalledTimes(1);
 });
 
-test('calendar includes all managed events below the grid, independent of guide publication and banner selection', async () => {
+test('calendar displays only published schedule entries across months and ignores legacy event previews', async () => {
  const startAt = '2026-12-31T14:00:00Z';
  const endAt = '2027-01-02T00:00:00+09:00';
  const events = Array.from({length:6}, (_, i) => ({
   title:'관리 이벤트 ' + i, startAt, endAt, state:'UPCOMING', body:'공개 전 본문'
  }));
  events.push({title:'상시 행사', startAt:null, endAt:null, state:'ONGOING', body:'진행 중 안내'});
- api.mockResolvedValue({serverNow:'2026-12-24T03:00:00Z', content:null, events});
+ const rows = events.slice(0, 6).map((row, i) => ({...row, id:String(i), category:'스토리', body:'일정 본문'}));
+ const content = {...rows[0], items:rows.slice(1)};
+ api.mockResolvedValue({serverNow:'2026-12-24T03:00:00Z', content, events});
  await act(async () => root.render(<GuidePage kind="schedule"/>));
- expect(div.querySelectorAll('.calendar-events article')).toHaveLength(7);
- expect(div.querySelectorAll('.calendar-events article.k0')).toHaveLength(7);
+ expect(div.querySelectorAll('.calendar-events article')).toHaveLength(6);
+ expect(div.querySelectorAll('.calendar-events article.k0')).toHaveLength(6);
  expect(div.querySelector('.calendar-events .tag').textContent).toBe('스토리');
  expect(div.querySelector('.calrow .event.k0 strong').textContent).toContain('관리 이벤트');
- expect(div.querySelector('.calendar-events').textContent).toContain('진행 중 안내');
+ expect(div.textContent).not.toContain('진행 중 안내');
  expect(div.querySelector('.calendar-events').textContent).toContain('2026/12/31 23:00 ~ 2027/01/02 00:00');
  const day = div.querySelector('[aria-label^="2026-12-31"]');
  expect(day.getAttribute('aria-label')).toContain('일정 6건');
@@ -734,18 +749,28 @@ test('calendar includes all managed events below the grid, independent of guide 
  expect(api).toHaveBeenCalledWith('/public/guides/schedule');
 });
 
-test('running schedule entries and managed stories share the calendar and the full list', async () => {
+test('only the running guide controls the calendar, daily panel and full list', async () => {
  const row = {startAt:'2026-12-24T12:00:00+09:00', endAt:'2026-12-25T13:00:00+09:00', state:'ONGOING'};
- const content = {...row, title:'러닝 인트로', items:[{...row, id:'1', title:'러닝 행사'}]};
+ const content = {...row, title:'러닝 인트로', items:[{...row, id:'1', title:'러닝 행사', category:'스토리'}]};
  api.mockResolvedValue({serverNow:row.startAt, content, events:[{...row, title:'첫 챕터'}]});
  await act(async () => root.render(<GuidePage kind="schedule"/>));
- expect(div.querySelectorAll('.calrow .event.k1')).toHaveLength(2);
- expect(div.querySelector('.calrow .event.k0 strong').textContent).toBe('첫 챕터');
+ expect(div.querySelectorAll('.calrow .event.k1')).toHaveLength(1);
+ expect(div.textContent).not.toContain('첫 챕터');
+ expect(div.querySelector('.calrow .event.k0 strong').textContent).toBe('러닝 행사');
  for (const selector of ['aside', '.calendar-events']) {
   const section = div.querySelector(selector);
-  expect(section.querySelectorAll('article')).toHaveLength(3);
-  expect(section.querySelector('h2').textContent).toContain('3건');
+  expect(section.querySelectorAll('article')).toHaveLength(2);
+  expect(section.querySelector('h2').textContent).toContain('2건');
   expect(section.querySelector('.k0 .tag').textContent).toBe('스토리');
-  expect([...section.querySelectorAll('.k1 .tag')].map(tag => tag.textContent)).toEqual(['이벤트', '이벤트']);
+  expect([...section.querySelectorAll('.k1 .tag')].map(tag => tag.textContent)).toEqual(['이벤트']);
  }
+});
+
+test('unpublished running schedule stays empty even with old event responses', async () => {
+ const event = {title:'별도 게시물', startAt:'2026-12-24T00:00:00Z', endAt:'2026-12-25T00:00:00Z', state:'ONGOING'};
+ api.mockResolvedValue({serverNow:event.startAt, content:null, events:[event]});
+ await act(async () => root.render(<GuidePage kind="schedule"/>));
+ expect(div.querySelector('.calendar-events')).toBeNull();
+ expect(div.querySelector('.calrow .event')).toBeNull();
+ expect(div.textContent).not.toContain(event.title);
 });

@@ -41,10 +41,12 @@ test('P3 public content PostgreSQL integration', {skip: !process.env.ISOLATED_PG
             assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
             let saved=await events.getAdminEvents(),id=saved.records[0].id;
             assert.equal((await events.getPublicEvents()).featured.id,id);
-            const calendar = async () => (await content.getPublicContent('schedule')).events;
-            assert.deepEqual(await calendar(), [{
-                title: record.title, startAt: null, endAt: null, state: 'ONGOING', body: record.body
-            }]);
+            const assertGuideOnly = async () => {
+                const result = await content.getPublicContent('schedule');
+                assert.deepEqual(Object.keys(result).sort(), ['content', 'serverNow']);
+                assert.equal(JSON.stringify(result).includes(record.body.split('\n')[1]), false);
+            };
+            await assertGuideOnly();
             assert.equal((await content.getPublicContent('world')).events, undefined);
             await assert.rejects(events.saveAdminEvent(admin.u.id,null,{record,expectedVersion:saved.version,requestKey:key()}),{code:'EVENT_FEATURED_CONFLICT'});
             await pool.query(migration);assert.deepEqual(await events.getAdminEvents(),saved);
@@ -52,20 +54,16 @@ test('P3 public content PostgreSQL integration', {skip: !process.env.ISOLATED_PG
             assert.deepEqual(await events.getAdminEvents(),saved);
             saved=await events.saveAdminEvent(admin.u.id,id,{record:{...record,active:false},expectedVersion:saved.version,requestKey:key()});
             assert.deepEqual((await events.getPublicEvents()).records,[]);await assert.rejects(events.getPublicEvents(id),{code:'EVENT_NOT_FOUND'});
-            assert.deepEqual(await calendar(), []);
+            await assertGuideOnly();
             saved=await events.saveAdminEvent(admin.u.id,id,{record:{...record,startAt:'2099-01-01T00:00:00+09:00'},expectedVersion:saved.version,requestKey:key()});
             assert.equal((await events.getPublicEvents()).featured,null);
-            assert.deepEqual(await calendar(), [{
-                title: record.title, startAt: '2099-01-01T00:00:00+09:00', endAt: null, state: 'UPCOMING'
-            }]);
+            await assertGuideOnly();
             saved=await events.saveAdminEvent(admin.u.id,id,{record:{...record,endAt:'2001-01-01T00:00:00+09:00'},expectedVersion:saved.version,requestKey:key()});
             assert.deepEqual((await events.getPublicEvents()).records,[]);
-            assert.deepEqual(await calendar(), [{
-                title: record.title, startAt: null, endAt: '2001-01-01T00:00:00+09:00', state: 'ENDED'
-            }]);
+            await assertGuideOnly();
             await events.saveAdminEvent(admin.u.id,id,{expectedVersion:saved.version,requestKey:key()},true);
             assert.deepEqual((await events.getAdminEvents()).records,[]);
-            assert.deepEqual(await calendar(), []);
+            await assertGuideOnly();
             assert.equal((await pool.query("select count(*)::int n from public.action_log where action_type like 'EVENT_%'")).rows[0].n,5);
         });
         await t.test('migration idempotence preserves existing content and game start state', async () => {

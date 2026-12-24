@@ -796,6 +796,32 @@
  font-weight: 700;
 }
 
+.admin-panel .admin-content-editor .schedule-category {
+ display: grid;
+ grid-template-columns: repeat(2, minmax(0, 110px));
+ gap: 8px;
+}
+
+.admin-panel .schedule-category > span,
+.admin-panel .schedule-category > small {
+ grid-column: 1 / -1;
+}
+
+.admin-panel .admin-content-editor .schedule-category button {
+ min-width: 0;
+ padding: 6px 4px;
+ color: #555;
+ background: #fff;
+ border: 1px solid var(--admin-border);
+}
+
+.admin-panel .admin-content-editor .schedule-category button[aria-pressed="true"] {
+ background: var(--admin-red);
+ border-color: var(--admin-red);
+ color: #fff;
+ font-weight: 700;
+}
+
 .admin-panel .admin-content-editor fieldset {
  display: grid;
  gap: 14px;
