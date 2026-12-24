@@ -2,7 +2,7 @@ import {timed} from '../../shared/performance.js';
 import {Buffer} from 'node:buffer';
 import {createHash} from 'node:crypto';
 import {AppError} from '../../shared/http.js';
-import {readPolicy} from '../admin/operating-policy.js';
+import {validatePolicy} from '../admin/operating-policy.js';
 
 const instance='https://survival-bob.site';
 const id=value=>typeof value==='string'&&/^[1-9][0-9]{0,29}$/.test(value);
@@ -31,21 +31,41 @@ export function createSystemFeedRepository(pool,{fetcher=fetch,now=Date.now,env=
    const text=await response.text();if(text.length>1000000)throw unavailable();return JSON.parse(text);
   }catch(error){if(error instanceof AppError)throw error;throw unavailable();}
  }
- async function revisionFor(policy){
-  const {rows}=await pool.query("select count(*)::text as count, max(sent_at)::text as latest from public.mastodon_event where status='SENT' and remote_status_id is not null");
-  return createHash('sha256').update(JSON.stringify([policy,rows[0]?.count||'0',rows[0]?.latest||null])).digest('hex');
+ // Read the policy and the existing Realtime invalidation token in one snapshot.
+ async function feedState(){
+  const {rows:[row]}=await pool.query(`select c.config_value, s.revision
+   from public.system_config c
+   left join public.system_feed_signal s on s.singleton
+   where c.config_key='operating_homepage'`);
+  if(!row)throw new AppError(503,'POLICY_NOT_CONFIGURED','운영 정책이 아직 설치되지 않았습니다.');
+  const policy=validatePolicy('homepage',row.config_value);
+  if(!row.revision)throw connectionUnavailable();
+  const revision=createHash('sha256').update(JSON.stringify([policy,row.revision])).digest('hex');
+  return {policy,revision};
  }
+
+ async function verifyOwner(accountId){
+  const account=await json(token?'/api/v1/accounts/verify_credentials':'/api/v1/accounts/'+accountId);
+  if(String(account?.id)!==accountId||account.username?.toLowerCase()!=='system'||account.acct?.toLowerCase()!=='system')throw unavailable();
+ }
+
  async function page(policy,before,revision){
   const key=JSON.stringify([policy,before,revision]),cached=cache.get(key);
   if(cached&&cached.until>now())return cached.promise;
   if(cache.size>=64)cache.delete(cache.keys().next().value);
   const promise=(async()=>{
    if(env.MASTODON_SYSTEM_ACCOUNT_ID&&env.MASTODON_SYSTEM_ACCOUNT_ID!==policy.accountId)throw unavailable();
-   const account=await json(token?'/api/v1/accounts/verify_credentials':'/api/v1/accounts/'+policy.accountId);
-   if(String(account.id)!==policy.accountId||account.username?.toLowerCase()!=='system'||account.acct?.toLowerCase()!=='system')throw unavailable();
    const query=new URLSearchParams({limit:'40',exclude_replies:String(policy.excludeReplies),exclude_reblogs:String(policy.excludeBoosts)});
    if(before)query.set('max_id',before);
-   const rows=await json('/api/v1/accounts/'+policy.accountId+'/statuses?'+query);
+   const posts=()=>json('/api/v1/accounts/'+policy.accountId+'/statuses?'+query);
+   let rows;
+   // Only overlap reads for the pinned System account. Never release unverified rows.
+   if(token&&env.MASTODON_SYSTEM_ACCOUNT_ID===policy.accountId){
+    [,rows]=await Promise.all([verifyOwner(policy.accountId),posts()]);
+   }else{
+    await verifyOwner(policy.accountId);
+    rows=await posts();
+   }
    if(!Array.isArray(rows)||rows.length>40)throw unavailable();return rows;
   })();
   cache.set(key,{promise,until:now()+900000});
@@ -68,17 +88,16 @@ export function createSystemFeedRepository(pool,{fetcher=fetch,now=Date.now,env=
   }
   return {url:`wss://${ref}.supabase.co/realtime/v1/websocket`,key,table:'system_feed_signal'};
  },async getSystemFeedRevision(){
-  const policy=await readPolicy(pool,'homepage');
-  return {enabled:policy.enabled,revision:await revisionFor(policy)};
+  const {policy,revision}=await feedState();
+  return {enabled:policy.enabled,revision};
  },async getSystemFeed(kind='activity',before=null,{includeFollowers=false}={}){
   if(!['activity','notice','event'].includes(kind)||(before!==null&&!id(before)))throw new AppError(400,'INVALID_FEED_QUERY','게시글 조회 조건을 확인하세요.');
   if(kind!=='activity')return {enabled:false,records:[],nextBefore:null};
-  const policy=await readPolicy(pool,'homepage');
+  const {policy,revision}=await feedState();
   if(!policy.enabled||(kind==='notice'&&!policy.noticeTag)||(kind==='event'&&!policy.eventTag))return {enabled:false,records:[],nextBefore:null};
   if(!id(policy.accountId))throw new AppError(503,'SYSTEM_FEED_NOT_CONFIGURED','시스템 계정 설정을 확인하세요.');
   // Only the session-protected recent-activity route opts into followers-only posts.
   const runnerActivity=kind==='activity'&&includeFollowers;
-  const revision=await revisionFor(policy);
   const rows=await page(policy,before,revision),records=[];
   for(const row of rows){
    if(!row||typeof row!=='object'||!id(row.id)||(before&&BigInt(row.id)>=BigInt(before))||String(row.account?.id)!==policy.accountId)continue;

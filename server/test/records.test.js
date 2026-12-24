@@ -114,7 +114,7 @@ import {createSystemFeedRepository,postText} from '../src/modules/public-content
 const homepagePolicy=()=>({enabled:true,accountId:'123',noticeTag:'공지',eventTag:'이벤트',limit:3,publicOnly:true,excludeReplies:true,excludeBoosts:true});
 const statusPost=(id,extra={})=>({id,account:{id:'123'},visibility:'public',content:'<p>소식 &amp; 안내</p>',created_at:'2026-11-15T00:00:00Z',tags:[{name:'공지'}],...extra});
 function feedFixture(policy=homepagePolicy(),rows=[statusPost('9')]){
- const calls=[];const pool={async query(sql){assert.match(sql,/^select /);return {rows:[{config_value:policy}]};}};
+ const calls=[];const pool={async query(sql){assert.match(sql,/^select /);return {rows:[{config_value:policy,revision:'initial'}]};}};
  const fetcher=async(url,options)=>{calls.push({url,options});return new Response(JSON.stringify(url.includes('/statuses?')?rows:{id:'123',username:'System',acct:'System'}),{status:200});};
  return {repo:createSystemFeedRepository(pool,{fetcher}),calls,policy};
 }
@@ -134,12 +134,12 @@ test('System feed pagination preserves filtered remainder and private boosted po
  assert.equal(postText('<script>secret()</script><p>&lt;img onerror=x&gt;<br>본문</p>'),'<img onerror=x>\n본문');
 });
 test('System feed fails closed for wrong account, upstream failures and throttles retries',async()=>{
- for(const mode of ['wrong','429','network','invalid']){let calls=0;const repo=createSystemFeedRepository({async query(){return {rows:[{config_value:homepagePolicy()}]};}},{fetcher:async()=>{calls++;if(mode==='network')throw Error('internal secret');if(mode==='429')return new Response('',{status:429,headers:{'retry-after':'60'}});if(mode==='invalid')return new Response('not json');return new Response(JSON.stringify({id:'123',username:'runner',acct:'runner'}));}});
+ for(const mode of ['wrong','429','network','invalid']){let calls=0;const repo=createSystemFeedRepository({async query(){return {rows:[{config_value:homepagePolicy(),revision:'initial'}]};}},{fetcher:async()=>{calls++;if(mode==='network')throw Error('internal secret');if(mode==='429')return new Response('',{status:429,headers:{'retry-after':'60'}});if(mode==='invalid')return new Response('not json');return new Response(JSON.stringify({id:'123',username:'runner',acct:'runner'}));}});
  await assert.rejects(repo.getSystemFeed(),{code:'SYSTEM_FEED_UNAVAILABLE'});await assert.rejects(repo.getSystemFeed(),{code:'SYSTEM_FEED_UNAVAILABLE'});assert.equal(calls,1);}
 });
 test('System feed uses only System credentials, verifies the owner and reports read permission failures safely',async()=>{
  const calls=[],env={MASTODON_SYSTEM_ACCESS_TOKEN:'fake-system-token',MASTODON_SYSTEM_ACCOUNT_ID:'123',MASTODON_CLIENT_SECRET:'never-use-login-secret'};
- const repo=createSystemFeedRepository({async query(){return {rows:[{config_value:homepagePolicy()}]};}},{env,fetcher:async(url,options)=>{calls.push({url,options});return url.endsWith('verify_credentials')?new Response(JSON.stringify({id:'123',username:'System',acct:'System'})):new Response('',{status:403});}});
+ const repo=createSystemFeedRepository({async query(){return {rows:[{config_value:homepagePolicy(),revision:'initial'}]};}},{env,fetcher:async(url,options)=>{calls.push({url,options});return url.endsWith('verify_credentials')?new Response(JSON.stringify({id:'123',username:'System',acct:'System'})):new Response('',{status:403});}});
  await assert.rejects(repo.getSystemFeed(),e=>e.code==='SYSTEM_FEED_AUTH_REQUIRED'&&!e.message.includes('token'));
  assert.equal(calls.length,2);assert.ok(calls.every(c=>c.options.headers.Authorization==='Bearer fake-system-token'&&!JSON.stringify(c).includes('never-use-login-secret')));
 });
@@ -162,14 +162,19 @@ test('authenticated recent activity includes own followers-only posts but never 
 
 
 test('sent revision checks never call Mastodon; unchanged sends share cache and successful sends invalidate it',async()=>{
- let sent={count:'1',latest:'2026-11-16T00:00:00Z'},time=0,calls=0;
+ let signal='first',time=0,calls=0,queries=0;
  const policy=homepagePolicy();
- const pool={async query(sql){if(sql.includes('mastodon_event')){assert.match(sql,/status='SENT' and remote_status_id is not null/);return {rows:[sent]};}return {rows:[{config_value:policy}]};}};
+ const pool={async query(sql){
+  queries++;
+  assert.match(sql,/public\.system_feed_signal/);
+  assert.match(sql,/operating_homepage/);
+  return {rows:[{config_value:policy,revision:signal}]};
+ }};
  const repo=createSystemFeedRepository(pool,{now:()=>time,fetcher:async url=>{calls++;return new Response(JSON.stringify(url.includes('/statuses?')?[statusPost('9')]:{id:'123',username:'System',acct:'System'}));}});
  const initial=await repo.getSystemFeedRevision();assert.equal(calls,0);assert.match(initial.revision,/^[a-f0-9]{64}$/);
  const first=await repo.getSystemFeed();assert.equal(first.revision,initial.revision);assert.equal(calls,2);
  time=300000;assert.deepEqual(await repo.getSystemFeedRevision(),initial);await repo.getSystemFeed();assert.equal(calls,2);
- sent={count:'2',latest:'2026-11-16T00:01:00Z'};assert.notEqual((await repo.getSystemFeedRevision()).revision,initial.revision);assert.equal(calls,2);
+ assert.equal(queries,4);signal='second';assert.notEqual((await repo.getSystemFeedRevision()).revision,initial.revision);assert.equal(calls,2);
  await Promise.all([repo.getSystemFeed(),repo.getSystemFeed()]);assert.equal(calls,4);
  policy.enabled=false;assert.equal((await repo.getSystemFeedRevision()).enabled,false);assert.equal(calls,4);
 });
@@ -195,4 +200,57 @@ test('realtime uses the configured project and only its public anon key', async 
   }
  }
  await assert.rejects(connect(undefined,fixture(refs[1],'anon')),{code:'SYSTEM_FEED_REALTIME_UNAVAILABLE'});
+});
+
+test('pinned System reads overlap but private records wait for verification and never bypass filtering',async()=>{
+ const env={MASTODON_SYSTEM_ACCESS_TOKEN:'fixture',MASTODON_SYSTEM_ACCOUNT_ID:'123'};
+ const pool={async query(){return {rows:[{config_value:homepagePolicy(),revision:'initial'}]};}};
+ const owner=Promise.withResolvers();
+ const calls=[];
+ const fetcher=async url=>{
+  calls.push(url);
+  if(url.endsWith('verify_credentials'))return owner.promise;
+  return Response.json([statusPost('9',{visibility:'private'}),statusPost('8',{visibility:'direct'})]);
+ };
+ const repo=createSystemFeedRepository(pool,{env,fetcher});
+ let resolved=false;
+ const first=repo.getSystemFeed('activity',null,{includeFollowers:true}).then(result=>{
+  resolved=true;
+  return result;
+ });
+ const second=repo.getSystemFeed();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(calls.length,2);
+ assert.equal(resolved,false);
+ owner.resolve(Response.json({id:'123',username:'System',acct:'System'}));
+ assert.deepEqual((await first).records.map(r=>r.id),['9']);
+ assert.deepEqual((await second).records,[]);
+ assert.equal(calls.length,2);
+});
+
+test('pinned System rejects mismatched owners, missing signals and rate limits without serving stale rows',async()=>{
+ const env={MASTODON_SYSTEM_ACCESS_TOKEN:'fixture',MASTODON_SYSTEM_ACCOUNT_ID:'123'};
+ let revision='one',time=0,calls=0;
+ const pool={async query(){return {rows:[{config_value:homepagePolicy(),revision}]};}};
+ const fetcher=async url=>{
+  calls++;
+  if(!url.endsWith('verify_credentials'))return Response.json([statusPost('9',{visibility:'private'})]);
+  if(revision==='two')return new Response('',{status:429,headers:{'retry-after':'60'}});
+  return Response.json({id:revision==='three'?'456':'123',username:'System',acct:'System'});
+ };
+ const repo=createSystemFeedRepository(pool,{env,fetcher,now:()=>time});
+ const read=()=>repo.getSystemFeed('activity',null,{includeFollowers:true});
+ assert.equal((await read()).records.length,1);
+ revision='two';
+ await assert.rejects(read(),{code:'SYSTEM_FEED_UNAVAILABLE'});
+ time=59000;
+ await assert.rejects(read(),{code:'SYSTEM_FEED_UNAVAILABLE'});
+ assert.equal(calls,4);
+ time=75000;
+ revision='three';
+ await assert.rejects(read(),{code:'SYSTEM_FEED_UNAVAILABLE'});
+ assert.equal(calls,6);
+ revision=null;
+ await assert.rejects(read(),{code:'SYSTEM_FEED_REALTIME_UNAVAILABLE'});
+ assert.equal(calls,6);
 });
