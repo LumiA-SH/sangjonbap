@@ -32,7 +32,7 @@ export function validateCoinTransfer(id,body) {
 }
 
 export function createInteractionRepository(pool) {
- async function getPublicCharacter(userId,id) {
+ async function readCharacter(userId,id,publicOnly) {
   if (!validPublicId(id)) {
    fail('INVALID_CHARACTER_ID','올바른 캐릭터 ID가 필요합니다.',400);
   }
@@ -61,7 +61,7 @@ export function createInteractionRepository(pool) {
               where i.character_id=c.id and i.quantity>0
              ),'[]'::jsonb) inventory
    from public.game_character c
-   where c.id=$2 and c.is_active
+   where c.id=$2 and c.is_active and (not $3 or c.is_public)
      and exists(
     select 1 from public.auth_user owner
     where owner.character_id=c.id and owner.is_active
@@ -72,7 +72,7 @@ export function createInteractionRepository(pool) {
           join public.game_character own on own.id=u.character_id
     where u.id=$1 and u.is_active and own.is_active
    )
-  `,[userId,id]);
+  `,[userId,id,publicOnly]);
 
   if (!result.rowCount) {
    fail('CHARACTER_NOT_FOUND','조회할 수 있는 캐릭터가 없습니다.',404);
@@ -103,7 +103,7 @@ export function createInteractionRepository(pool) {
     `;
 
  const visible=`
-        c.is_active
+        c.is_active and c.is_public
         and exists(
             select 1
             from public.auth_user u
@@ -112,7 +112,7 @@ export function createInteractionRepository(pool) {
     `;
 
  return {
-  getPublicCharacter,
+  getPublicCharacter: (userId,id) => readCharacter(userId,id,true),
 
   async listVisitorCharacters(query='',after='0') {
    const result=await pool.query(`
@@ -158,10 +158,8 @@ export function createInteractionRepository(pool) {
     fail('CHARACTER_NOT_FOUND','연결된 캐릭터가 없습니다.',404);
    }
 
-   const {character:provider}=await getPublicCharacter(
-       userId,String(own.character_id)
-   );
-   const {character:target}=await getPublicCharacter(userId,id);
+   const {character:provider}=await readCharacter(userId,String(own.character_id),false);
+   const {character:target}=await readCharacter(userId,id,false);
    const revive=action==='revive';
 
    const settings=await readNumberSettings(

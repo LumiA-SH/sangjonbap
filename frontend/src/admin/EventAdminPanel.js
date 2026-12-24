@@ -62,7 +62,7 @@ export default function EventAdminPanel({onDenied, recordId, onOpen}) {
   if (uploading || !data) return;
 
   await work(async () => {
-   if (!window.confirm('이벤트 내용과 공개 기간을 확인하고 저장합니까?')) return;
+   if (!window.confirm('스토리 내용과 공개 기간을 확인하고 저장합니까?')) return;
 
    const result = await api('/admin/events' + (selected ? '/' + selected.id : ''), {
     method: selected ? 'PATCH' : 'POST',
@@ -75,13 +75,13 @@ export default function EventAdminPanel({onDenied, recordId, onOpen}) {
 
    setData(result);
    onOpen(result.record.id);
-   setMessage('이벤트를 저장했습니다.');
+   setMessage('스토리를 저장했습니다.');
   });
  }
 
  async function remove(row) {
   await work(async () => {
-   if (!window.confirm('이벤트 「' + row.title + '」을 삭제합니까?')) return;
+   if (!window.confirm('스토리 「' + row.title + '」을 삭제합니까?')) return;
 
    setData(await api('/admin/events/' + row.id, {
     method: 'DELETE',
@@ -92,20 +92,20 @@ export default function EventAdminPanel({onDenied, recordId, onOpen}) {
    }));
 
    onOpen(null);
-   setMessage('이벤트를 삭제했습니다.');
+   setMessage('스토리를 삭제했습니다.');
   });
  }
 
  return (
      <section className="admin-record-workspace event-admin">
       <div className="admin-list-pane">
-       <button type="button" disabled={busy} onClick={() => onOpen('new')}>이벤트 등록</button>
+       <button type="button" disabled={busy} onClick={() => onOpen('new')}>스토리 등록</button>
        <button type="button" disabled={busy} onClick={() => work(load)}>목록 새로고침</button>
 
        {!data ? (
-           <p>이벤트를 불러오는 중입니다.</p>
+           <p>스토리를 불러오는 중입니다.</p>
        ) : !data.records.length ? (
-           <p>등록된 이벤트가 없습니다.</p>
+           <p>등록된 스토리가 없습니다.</p>
        ) : (
            <ul className="event-admin-list">
             {data.records.map(row => (
@@ -129,20 +129,20 @@ export default function EventAdminPanel({onDenied, recordId, onOpen}) {
       <div className="admin-editor-pane">
        {data && (recordId === 'new' || selected) ? (
            <form onSubmit={save}>
-            <h3>{selected ? '이벤트 수정' : '이벤트 등록'}</h3>
+            <h3>{selected ? '스토리 수정' : '스토리 등록'}</h3>
 
             <fieldset disabled={busy || uploading}>
              <label>
-              이벤트 제목
+              스토리 제목
               <input required maxLength={100} value={draft.title} onChange={e => change('title', e.target.value)}/>
              </label>
 
              <label>
-              이벤트 내용
+              스토리 내용
               <textarea required rows={12} maxLength={3000} value={draft.body} onChange={e => change('body', e.target.value)}/>
              </label>
 
-             <ImageUploadField label="이벤트 이미지" kind="events" value={draft.imageUrl} onChange={value => change('imageUrl', value)} disabled={busy} onDenied={onDenied} onUploadingChange={setUploading}/>
+             <ImageUploadField label="스토리 이미지" kind="events" value={draft.imageUrl} onChange={value => change('imageUrl', value)} disabled={busy} onDenied={onDenied} onUploadingChange={setUploading}/>
 
              {['startAt', 'endAt'].map(key => (
                  <label key={key}>
@@ -151,7 +151,7 @@ export default function EventAdminPanel({onDenied, recordId, onOpen}) {
                  </label>
              ))}
 
-             <p>시작 시각부터 공개하고 종료 시각부터 숨깁니다. 비워두면 해당 경계는 제한하지 않습니다.</p>
+             <p>활성 스토리의 제목과 기간은 러닝 일정에 표시됩니다. 본문은 게시 시작부터 종료 전까지 공개되며, 비워 둔 시각은 제한하지 않습니다.</p>
 
              <label>
               <input type="checkbox" checked={draft.active} onChange={e => change('active', e.target.checked)}/>
@@ -163,7 +163,7 @@ export default function EventAdminPanel({onDenied, recordId, onOpen}) {
               홈 대표 배너
              </label>
 
-             <p>대표 이벤트는 한 건만 지정할 수 있습니다. 변경하려면 기존 대표 지정을 먼저 해제하세요.</p>
+             <p>대표 스토리는 한 건만 지정할 수 있습니다. 변경하려면 기존 대표 지정을 먼저 해제하세요.</p>
             </fieldset>
 
             <details>
@@ -175,7 +175,7 @@ export default function EventAdminPanel({onDenied, recordId, onOpen}) {
             {selected && <button type="button" disabled={busy || uploading} onClick={() => remove(selected)}>삭제</button>}
            </form>
        ) : (
-           <p>왼쪽에서 이벤트를 선택하거나 새로 등록하세요.</p>
+           <p>왼쪽에서 스토리를 선택하거나 새로 등록하세요.</p>
        )}
 
        <p role="status">{busy ? '처리 중…' : message}</p>

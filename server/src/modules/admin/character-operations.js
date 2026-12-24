@@ -189,6 +189,7 @@ export function createAdminCharacterOperations(pool) {
                             else null
                         end as anemia_stage,
                         c.is_active,
+                        c.is_public,
                         c.profile_image_url,
                         c.hunter_grade,
                         c.ability_grade,
@@ -206,6 +207,28 @@ export function createAdminCharacterOperations(pool) {
             );
 
             return result.rows;
+        },
+
+        saveCharacterVisibility(actor, id, body) {
+            const key = requestKey(body);
+            if (typeof body.is_public !== 'boolean' || Object.keys(body).length !== 2) {
+                invalid('공개 여부를 확인하세요.');
+            }
+            return adminTransaction(pool, async client => {
+                await requireAdminRow(client, actor);
+                await checkDuplicate(client, key);
+                const before = (await client.query(
+                    'select is_public from public.game_character where id=$1 for update', [id]
+                )).rows[0];
+                if (!before) throw new AppError(404, 'CHARACTER_NOT_FOUND', '캐릭터가 없습니다.');
+                await client.query('update public.game_character set is_public=$2 where id=$1', [id, body.is_public]);
+                await writeActionLog(client, {
+                    adminUserId: actor, category: 'ADMIN', actionType: 'CHARACTER_VISIBILITY_UPDATED',
+                    targetType: 'CHARACTER', targetId: id, description: '캐릭터 공개 여부 변경',
+                    detail: {characterId: id, before: before.is_public, after: body.is_public}, requestKey: key
+                });
+                return {is_public: body.is_public};
+            });
         },
 
         saveAdminProfile(actor, id, body) {

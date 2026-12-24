@@ -15,7 +15,7 @@ import {displayLabel} from '../features/displayLabels';
 import RolePanel from '../admin/RolePanel';
 import {itemCategoryLabel} from '../features/itemCategory';
 import ImageUploadField from '../admin/ImageUploadField';
-import {adminMenuGroups} from '../admin/navigation';
+import {adminMenuGroups, adminMenus} from '../admin/navigation';
 import {actionLabel,actionSummary} from '../dev/recordSummary';
 import {Editor} from '../admin/AdminPanel';
 import {MasterEditor} from '../admin/MasterPanel';
@@ -351,6 +351,18 @@ test('character detail tabs retain draft values and show the profile',async()=>{
  await act(async()=>tab('인벤토리').click());expect(div.querySelector('.admin-character-resources').closest('[hidden]')).not.toBeNull();
  await act(async()=>tab('기본 정보').click());expect(hp.value).toBe('90');
  expect(api.mock.calls.every(([,options])=>!options)).toBe(true);
+
+ const toggle = [...div.querySelectorAll('label')].find(label => label.textContent.includes('공개 캐릭터 목록에 표시')).querySelector('input');
+ expect(toggle.checked).toBe(true);
+ for (const visible of [false, true]) {
+  api.mockResolvedValueOnce({is_public:visible});
+  await act(async () => Simulate.change(toggle, {target:{checked:visible}}));
+  expect(api).toHaveBeenLastCalledWith('/admin/characters/1/visibility', {
+   method:'PATCH', body:{is_public:visible, requestKey:expect.any(String)}
+  });
+  expect(toggle.checked).toBe(visible);
+  expect(hp.value).toBe('90');
+ }
 });
 
 
@@ -499,9 +511,30 @@ test('event banner opens detail, list cards open detail, detail returns to list'
  await act(async()=>root.render(<EventFeed recordId="1" onBack={back}/>));expect(div.textContent).toContain('첫 줄');await act(async()=>Simulate.click(div.querySelector('button')));expect(back).toHaveBeenCalled();
  window.location.hash='#game/feed-event?record=1';expect(readLocation().record).toBe('1');window.location.hash='';
 });
+test('admin event guide and story registration keep their original routes', async () => {
+ const menus = new Map(adminMenus);
+ expect(menus.get('guide-schedule')).toBe('이벤트 관리');
+ expect(menus.get('events')).toBe('스토리 관리');
+ const content = {title:'기존 항목', body:'', startAt:null, endAt:null, published:false, category:'공지', items:[]};
+ api.mockResolvedValue({content, version:'v1'});
+ await act(async () => root.render(<ContentAdminPanel kind="schedule"/>));
+ expect(api).toHaveBeenCalledWith('/admin/content/schedule');
+ expect(button('이벤트 저장')).toBeTruthy();
+ await act(async () => Simulate.click(button('이벤트 추가')));
+ expect(button('이벤트 제거')).toBeTruthy();
+ await act(async () => Simulate.click(button('이벤트 제거')));
+ await act(async () => Simulate.submit(div.querySelector('form')));
+ expect(api).toHaveBeenLastCalledWith('/admin/content/schedule', expect.objectContaining({
+  method:'PATCH', body:expect.objectContaining({content})
+ }));
+});
+
 test('event admin uploads files and saves independently of notices',async()=>{
  api.mockResolvedValue({records:[],version:'v1'});const open=jest.fn();
  await act(async()=>root.render(<EventAdminPanel recordId="new" onOpen={open}/>));
+ expect(button('스토리 등록')).toBeTruthy();
+ expect(div.querySelector('h3').textContent).toBe('스토리 등록');
+ expect(div.textContent).toContain('스토리 제목');
  expect(div.querySelector('input[type=file]')).not.toBeNull();expect(div.querySelector('input[type=url]')).toBeNull();
  const title=div.querySelector('input[maxlength="100"]'),body=div.querySelector('textarea');
  await act(async()=>{Simulate.change(title,{target:{value:'이벤트 제목'}});Simulate.change(body,{target:{value:'본문'}});});
@@ -644,4 +677,75 @@ test.each([CookingPanel, InventoryPanel])('meal limit and failure food exception
         expect(button('식사하기').disabled).toBe(!enabled);
         expect(div.textContent.includes('일일 섭취 횟수 미차감')).toBe(failure);
     }
+});
+
+test('calendar handles leap day, multiple items, UTC midnight in Korea and end-exclusive month changes', async () => {
+ const content = {
+  title:'연속 일정', body:'본문', category:'스토리', state:'ONGOING',
+  startAt:'2024-02-28T15:00:00Z', endAt:'2024-03-01T00:00:00+09:00',
+  items:[{id:'two', title:'두 번째', body:'상세', category:'공지', state:'UPCOMING',
+   startAt:'2024-02-29T23:00:00+09:00', endAt:'2024-03-03T01:00:00+09:00'}]
+ };
+ api.mockResolvedValue({serverNow:content.startAt, content});
+ await act(async () => root.render(<GuidePage kind="schedule"/>));
+ const selected = () => div.querySelector('.day[aria-pressed="true"]');
+ expect(selected().textContent).toBe('29');
+ expect(div.querySelector('aside h2').textContent).toContain('2월 29일 (목)');
+ expect(div.querySelectorAll('aside article')).toHaveLength(2);
+ expect(div.querySelectorAll('aside article.k1')).toHaveLength(2);
+ expect(div.querySelector('aside').textContent).toContain('상세');
+ await act(async () => Simulate.click(div.querySelector('[aria-label="다음 달"]')));
+ expect(div.querySelector('aside h2').textContent).toContain('3월 1일 (금)');
+ expect(div.querySelectorAll('aside article')).toHaveLength(1);
+ expect(div.querySelector('aside article').textContent).toContain('두 번째');
+ await act(async () => Simulate.click(div.querySelector('[aria-label^="2024-03-04"]')));
+ expect(div.querySelector('.empty').textContent).toContain('등록된 일정이 없습니다');
+ await act(async () => Simulate.click(button('오늘')));
+ expect(selected().textContent).toBe('29');
+ expect(api).toHaveBeenCalledTimes(1);
+});
+
+test('calendar includes all managed events below the grid, independent of guide publication and banner selection', async () => {
+ const startAt = '2026-12-31T14:00:00Z';
+ const endAt = '2027-01-02T00:00:00+09:00';
+ const events = Array.from({length:6}, (_, i) => ({
+  title:'관리 이벤트 ' + i, startAt, endAt, state:'UPCOMING', body:'공개 전 본문'
+ }));
+ events.push({title:'상시 행사', startAt:null, endAt:null, state:'ONGOING', body:'진행 중 안내'});
+ api.mockResolvedValue({serverNow:'2026-12-24T03:00:00Z', content:null, events});
+ await act(async () => root.render(<GuidePage kind="schedule"/>));
+ expect(div.querySelectorAll('.calendar-events article')).toHaveLength(7);
+ expect(div.querySelectorAll('.calendar-events article.k0')).toHaveLength(7);
+ expect(div.querySelector('.calendar-events .tag').textContent).toBe('스토리');
+ expect(div.querySelector('.calrow .event.k0 strong').textContent).toContain('관리 이벤트');
+ expect(div.querySelector('.calendar-events').textContent).toContain('진행 중 안내');
+ expect(div.querySelector('.calendar-events').textContent).toContain('2026/12/31 23:00 ~ 2027/01/02 00:00');
+ const day = div.querySelector('[aria-label^="2026-12-31"]');
+ expect(day.getAttribute('aria-label')).toContain('일정 6건');
+ await act(async () => Simulate.click(day));
+ expect(div.querySelectorAll('aside article')).toHaveLength(6);
+ expect(div.querySelectorAll('aside article.k0')).toHaveLength(6);
+ expect(div.textContent).not.toContain('공개 전 본문');
+ await act(async () => Simulate.click(div.querySelector('[aria-label="다음 달"]')));
+ expect(div.querySelectorAll('aside article')).toHaveLength(6);
+ await act(async () => Simulate.click(div.querySelector('[aria-label^="2027-01-02"]')));
+ expect(div.querySelectorAll('aside article')).toHaveLength(0);
+ expect(api).toHaveBeenCalledTimes(1);
+ expect(api).toHaveBeenCalledWith('/public/guides/schedule');
+});
+
+test('running schedule entries and managed stories share the calendar and the full list', async () => {
+ const row = {startAt:'2026-12-24T12:00:00+09:00', endAt:'2026-12-25T13:00:00+09:00', state:'ONGOING'};
+ const content = {...row, title:'러닝 인트로', items:[{...row, id:'1', title:'러닝 행사'}]};
+ api.mockResolvedValue({serverNow:row.startAt, content, events:[{...row, title:'첫 챕터'}]});
+ await act(async () => root.render(<GuidePage kind="schedule"/>));
+ expect(div.querySelectorAll('.calrow .event.k1')).toHaveLength(2);
+ expect(div.querySelector('.calrow .event.k0 strong').textContent).toBe('첫 챕터');
+ for (const selector of ['aside', '.calendar-events']) {
+  const section = div.querySelector(selector);
+  expect(section.querySelectorAll('article')).toHaveLength(3);
+  expect(section.querySelector('h2').textContent).toContain('3건');
+  expect(section.querySelector('.k0 .tag').textContent).toBe('스토리');
+  expect([...section.querySelectorAll('.k1 .tag')].map(tag => tag.textContent)).toEqual(['이벤트', '이벤트']);
+ }
 });

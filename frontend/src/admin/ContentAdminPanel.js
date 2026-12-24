@@ -16,6 +16,9 @@ export default function ContentAdminPanel({kind, onDenied}) {
  const [message, setMessage] = useState('');
  const [busy, setBusy] = useState(false);
  const pending = useRef(false);
+ const isEvent = kind === 'schedule';
+ const addLabel = isEvent ? '이벤트 추가' : kind === 'notice' ? '공지 추가' : '안내 항목 추가';
+ const saveLabel = isEvent ? '이벤트 저장' : kind === 'notice' ? '공지 저장' : '안내 저장';
 
  async function work(f) {
   if (pending.current) return;
@@ -57,15 +60,17 @@ export default function ContentAdminPanel({kind, onDenied}) {
 
  const editor = (row, index) => (
      <fieldset disabled={busy}>
-      <legend>{index === null ? '전체 안내' : `항목 ${index + 1}`}</legend>
+      <legend>
+       {index === null ? (isEvent ? '기본 이벤트' : '전체 안내') : (isEvent ? '이벤트 ' : '항목 ') + (index + 1)}
+      </legend>
 
       <label>
-       제목
+       {isEvent ? '이벤트 제목' : '제목'}
        <input maxLength={100} required={row.published} value={row.title} onChange={e => update(index, 'title', e.target.value)}/>
       </label>
 
       <label>
-       내용
+       {isEvent ? '이벤트 내용' : '내용'}
        <textarea rows={12} maxLength={3000} value={row.body} onChange={e => update(index, 'body', e.target.value)}/>
       </label>
 
@@ -81,7 +86,7 @@ export default function ContentAdminPanel({kind, onDenied}) {
           </label>
       )}
 
-      {kind === 'schedule' && (
+      {isEvent && (
           <>
            {['startAt', 'endAt'].map(key => (
                <label key={key}>
@@ -96,7 +101,7 @@ export default function ContentAdminPanel({kind, onDenied}) {
           <button type="button" onClick={() => setDraft(old => ({
            ...old,
            items: old.items.filter((_, i) => i !== index)
-          }))}>항목 제거</button>
+          }))}>{isEvent ? '이벤트 제거' : '항목 제거'}</button>
       )}
      </fieldset>
  );
@@ -105,7 +110,7 @@ export default function ContentAdminPanel({kind, onDenied}) {
   e.preventDefault();
 
   await work(async () => {
-   if (!window.confirm('변경 전후와 공개 범위를 확인하고 안내를 저장합니까?')) return;
+   if (!window.confirm(isEvent ? '변경 전후와 공개 범위를 확인하고 이벤트를 저장합니까?' : '변경 전후와 공개 범위를 확인하고 안내를 저장합니까?')) return;
 
    const r = await api('/admin/content/' + kind, {
     method: 'PATCH',
@@ -133,7 +138,7 @@ export default function ContentAdminPanel({kind, onDenied}) {
      body: '',
      published: false,
      order: old.items.length,
-     ...(kind === 'schedule' ? {startAt: null, endAt: null} : {})
+     ...(isEvent ? {startAt: null, endAt: null} : {})
     }
    ]
   }));
@@ -146,8 +151,8 @@ export default function ContentAdminPanel({kind, onDenied}) {
 
       <p>본문은 일반 텍스트로 표시합니다. 미등록 내용은 작성하지 않았으며, 비공개 항목은 방문자에게 전달하지 않습니다. 전체 내용은 UTF-8 12KB, 항목은 최대 20개입니다.</p>
 
-      {kind === 'schedule' && (
-          <p>공식 v0.2의 일정을 확인하여 입력하세요. 시작 시각 포함·종료 시각 제외로 표시합니다. 마지막 날 전체를 포함하려면 다음 날 00:00을 종료로 입력하세요. 일정 콘텐츠는 게임 시작일·자정 초기화·Maintenance와 별개입니다.</p>
+      {isEvent && (
+          <p>공개한 항목은 러닝 일정에 이벤트로 표시됩니다. 시작 시각 포함·종료 시각 제외로 표시합니다. 마지막 날 전체를 포함하려면 다음 날 00:00을 종료로 입력하세요. 이벤트는 게임 시작일·자정 초기화·Maintenance와 별개입니다.</p>
       )}
 
       {draft && (
@@ -159,7 +164,7 @@ export default function ContentAdminPanel({kind, onDenied}) {
            ))}
 
            {kind !== 'world' && (
-               <button type="button" disabled={busy || draft.items.length >= 20} onClick={addItem}>{kind==='notice'?'공지 추가':'안내 항목 추가'}</button>
+               <button type="button" disabled={busy || draft.items.length >= 20} onClick={addItem}>{addLabel}</button>
            )}
 
            <details>
@@ -167,7 +172,7 @@ export default function ContentAdminPanel({kind, onDenied}) {
             <pre>{JSON.stringify({before: loaded.content, after: draft}, null, 2)}</pre>
            </details>
 
-           <button disabled={busy}>{kind==='notice'?'공지 저장':'안내 저장'}</button>
+           <button disabled={busy}>{saveLabel}</button>
            <section className="admin-content-preview"><h4>게시 미리보기</h4>{[...(['system','notice'].includes(kind)?[]:[draft]),...(draft.items||[])].map((row,i)=><article key={row.id||i}><h3>{row.title||'제목 없음'}</h3><small>{row.published?'공개':'비공개'}</small><p style={{whiteSpace:'pre-wrap'}}>{row.body||'본문 없음'}</p></article>)}</section>
           </form>
       )}

@@ -620,7 +620,7 @@ export default function AdminPanel({onBack,onExit=onBack,onLogout,onAccessLost,r
             return (
                 <div className="admin-guide-workspace">
                     <nav className="admin-guide-tabs" aria-label="안내 콘텐츠 종류">
-                        {[['world','세계관'],['system','시스템 안내'],['schedule','러닝 일정']].map(([id,label])=>(
+                        {[['world','세계관'],['system','시스템 안내'],['schedule','이벤트']].map(([id,label])=>(
                             <button type="button" key={id} aria-pressed={kind===`guide-${id}`} onClick={()=>setKind(`guide-${id}`)}>{label}</button>
                         ))}
                     </nav>
@@ -868,7 +868,7 @@ export default function AdminPanel({onBack,onExit=onBack,onLogout,onAccessLost,r
                     <div className="admin-content">
                         <div className="admin-page-heading">
                             <small>{currentGroup?.title} / {recordId?(recordId==='new'?'등록':'상세 · 수정'):'목록 · 관리'}</small>
-                            <h2>{menuLabel(kind.startsWith('guide-')?'guide-world':kind)}</h2>
+                            <h2>{menuLabel(kind === 'guide-system' ? 'guide-world' : kind)}</h2>
                         </div>
 
                         {(recordId||route?.area)&&

@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 import {api} from '../api/client';
 import './public.css';
+import ScheduleCalendar from './ScheduleCalendar';
 
 export const kst = value => value
     ? new Intl.DateTimeFormat('ko-KR', {
@@ -13,12 +14,6 @@ export const kst = value => value
  hourCycle: 'h23'
 }).format(new Date(value))
     : '미정';
-
-const states = {
- UPCOMING: '예정',
- ONGOING: '진행 중',
- ENDED: '종료'
-};
 
 export default function GuidePage({kind}) {
  const [data, setData] = useState(null);
@@ -52,6 +47,10 @@ export default function GuidePage({kind}) {
   };
  }, [kind, attempt]);
 
+ if (kind === 'schedule' && data) {
+  return <ScheduleCalendar data={data} refresh={() => setAttempt(n => n + 1)}/>;
+ }
+
  return (
      <section className="survival-card public-content">
       <h2>{{world: '세계관 안내', system: '시스템 안내', schedule: '러닝 일정'}[kind]}</h2>
@@ -71,27 +70,16 @@ export default function GuidePage({kind}) {
                <article>
                 <h3>{data.content.title}</h3>
                 <p className="public-prose">{data.content.body}</p>
-                {kind === 'schedule' && (
-                    <p>{kst(data.content.startAt)} ~ {kst(data.content.endAt)} · {states[data.content.state]}</p>
-                )}
                </article>
            )}
 
            {data.content.items?.map(item => (
                <article key={item.id}>
                 <h3>{item.title}</h3>
-                {kind === 'schedule' && (
-                    <p>{kst(item.startAt)} ~ {kst(item.endAt)} · {states[item.state]}</p>
-                )}
                 <p className="public-prose">{item.body}</p>
                </article>
            ))}
 
-           {kind === 'schedule' && (
-               <p>
-                <button onClick={() => setAttempt(n => n + 1)}>일정 새로고침</button>
-               </p>
-           )}
           </>
       )}
      </section>

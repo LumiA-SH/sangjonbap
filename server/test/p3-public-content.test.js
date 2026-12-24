@@ -1,3 +1,4 @@
+import {createGameRepository} from '../src/repository.js';
 import {createEventRepository,validateEvent,eventVisible} from '../src/modules/public-content/events.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -40,18 +41,31 @@ test('P3 public content PostgreSQL integration', {skip: !process.env.ISOLATED_PG
             assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
             let saved=await events.getAdminEvents(),id=saved.records[0].id;
             assert.equal((await events.getPublicEvents()).featured.id,id);
+            const calendar = async () => (await content.getPublicContent('schedule')).events;
+            assert.deepEqual(await calendar(), [{
+                title: record.title, startAt: null, endAt: null, state: 'ONGOING', body: record.body
+            }]);
+            assert.equal((await content.getPublicContent('world')).events, undefined);
             await assert.rejects(events.saveAdminEvent(admin.u.id,null,{record,expectedVersion:saved.version,requestKey:key()}),{code:'EVENT_FEATURED_CONFLICT'});
             await pool.query(migration);assert.deepEqual(await events.getAdminEvents(),saved);
             fault=true;await assert.rejects(events.saveAdminEvent(admin.u.id,id,{record:{...record,title:'실패'},expectedVersion:saved.version,requestKey:key()}),/audit failure/);fault=false;
             assert.deepEqual(await events.getAdminEvents(),saved);
             saved=await events.saveAdminEvent(admin.u.id,id,{record:{...record,active:false},expectedVersion:saved.version,requestKey:key()});
             assert.deepEqual((await events.getPublicEvents()).records,[]);await assert.rejects(events.getPublicEvents(id),{code:'EVENT_NOT_FOUND'});
+            assert.deepEqual(await calendar(), []);
             saved=await events.saveAdminEvent(admin.u.id,id,{record:{...record,startAt:'2099-01-01T00:00:00+09:00'},expectedVersion:saved.version,requestKey:key()});
             assert.equal((await events.getPublicEvents()).featured,null);
+            assert.deepEqual(await calendar(), [{
+                title: record.title, startAt: '2099-01-01T00:00:00+09:00', endAt: null, state: 'UPCOMING'
+            }]);
             saved=await events.saveAdminEvent(admin.u.id,id,{record:{...record,endAt:'2001-01-01T00:00:00+09:00'},expectedVersion:saved.version,requestKey:key()});
             assert.deepEqual((await events.getPublicEvents()).records,[]);
+            assert.deepEqual(await calendar(), [{
+                title: record.title, startAt: null, endAt: '2001-01-01T00:00:00+09:00', state: 'ENDED'
+            }]);
             await events.saveAdminEvent(admin.u.id,id,{expectedVersion:saved.version,requestKey:key()},true);
             assert.deepEqual((await events.getAdminEvents()).records,[]);
+            assert.deepEqual(await calendar(), []);
             assert.equal((await pool.query("select count(*)::int n from public.action_log where action_type like 'EVENT_%'")).rows[0].n,5);
         });
         await t.test('migration idempotence preserves existing content and game start state', async () => {
@@ -81,9 +95,53 @@ test('P3 public content PostgreSQL integration', {skip: !process.env.ISOLATED_PG
         await t.test('schedule uses DB clock, hides private items, does not alter daily state', async () => {
             const now = (await pool.query('select clock_timestamp() now')).rows[0].now.getTime(), iso = n => new Date(n).toISOString().replace('.000', '').replace(/\.\d{3}Z$/, 'Z'); const value = {title: '러닝', body: '등록 설명', published: true, startAt: iso(now - 3600000), endAt: iso(now + 3600000), items: [{id: 'x', title: '지난 일정', body: '', published: true, order: 2, startAt: '2020-01-01T00:00:00+09:00', endAt: '2020-01-02T00:00:00+09:00'}, {id: 'secret', title: '숨김', body: '비공개', published: false, order: 0, startAt: null, endAt: null}]}; await save('schedule', value); const result = await content.getPublicContent('schedule'); assert.equal(result.content.state, 'ONGOING'); assert.equal(result.content.items.length, 1); assert.equal(result.content.items[0].state, 'ENDED'); await save('schedule', {...value, published: false}); assert.equal((await content.getPublicContent('schedule')).content, null); assert.equal((await pool.query('select start_date from public.daily_reset_state')).rows[0].start_date, null);
         });
+        await t.test('schedule categories, editing and removal use the existing public guide', async () => {
+            const period = {startAt:'2028-02-29T00:00:00+09:00', endAt:'2028-03-01T00:00:00+09:00'};
+            const row = {...period, title:'일정', body:'', published:true, category:'스토리'};
+            const draft = {...row, items:[{...row, id:'one', order:0, category:'공지'}]};
+            await save('schedule', draft);
+            const read = async () => (await content.getPublicContent('schedule')).content;
+            assert.equal((await read()).category, '스토리');
+            assert.equal((await read()).items[0].category, '공지');
+            draft.items[0].title = '수정';
+            await save('schedule', draft);
+            assert.equal((await read()).items[0].title, '수정');
+            await save('schedule', {...draft, items:[]});
+            assert.deepEqual((await read()).items, []);
+            await assert.rejects(save('schedule', {...draft, category:'unknown'}), {code:'INVALID_CONTENT'});
+        });
+        await t.test('visibility is admin-only, audited and independent of play and care', async () => {
+            const repo = createGameRepository(pool);
+            const {id, name} = runner.c;
+            const change = (visible, actor = admin.u.id, requestKey = key()) =>
+                repo.saveCharacterVisibility(actor, id, {is_public:visible, requestKey});
+            const read = async () => (await repo.getAdminCharacter(id)).character;
+            const before = await read();
+            assert.equal(before.is_public, true);
+            await assert.rejects(change(false, runner.u.id), {code:'ADMIN_REQUIRED'});
+            assert.throws(() => change('false'));
+            const request = key();
+            await change(false, admin.u.id, request);
+            await assert.rejects(change(true, admin.u.id, request), {code:'DUPLICATE_REQUEST'});
+            assert.deepEqual(await repo.listVisitorCharacters(name), []);
+            await assert.rejects(repo.getVisitorCharacter(id), {code:'CHARACTER_NOT_FOUND'});
+            await assert.rejects(repo.getPublicCharacter(admin.u.id, id), {code:'CHARACTER_NOT_FOUND'});
+            assert.equal((await repo.searchAdminCharacters(name))[0].is_public, false);
+            assert.equal((await repo.searchCharacters(name))[0].id, id);
+            assert.equal((await repo.getCharacter(runner.u.id)).id, id);
+            await repo.previewCare(admin.u.id, id, 'heal');
+            fault = true;
+            try { await assert.rejects(change(true), /audit failure/); } finally { fault = false; }
+            assert.equal((await read()).is_public, false);
+            await change(true);
+            assert.equal((await repo.getVisitorCharacter(id)).name, name);
+            assert.equal((await repo.listVisitorCharacters(name)).length, 1);
+            assert.deepEqual(await read(), before);
+            assert.equal((await pool.query("select id from public.action_log where action_type='CHARACTER_VISIBILITY_UPDATED'")).rowCount, 2);
+        });
         await t.test('guest roster explicit profile projection, search, status, no data mutation', async () => {
             const before = (await pool.query('select * from public.game_character order by id')).rows, logs = (await pool.query('select count(*)::int n from public.action_log')).rows[0].n;
-            for (const a of [runner, dead, near]) {const r = await characters.getVisitorCharacter(a.c.id); assert.deepEqual(Object.keys(r).sort(), ['id', 'name', 'hunter_grade', 'has_ability', 'ability_grade', 'status', 'profile_image_url', 'anemia_stage'].sort()); assert.equal(r.status, a.c.status); assert.equal((await characters.listVisitorCharacters(a.c.name)).length, 1);}
+            for (const a of [runner, dead, near]) {const r = await characters.getVisitorCharacter(a.c.id); assert.deepEqual(Object.keys(r).sort(), ['id', 'name', 'hunter_grade', 'has_ability', 'ability_grade', 'status', 'profile_image_url', 'anemia_stage', 'age', 'job', 'position', 'profile_url'].sort()); assert.equal(r.status, a.c.status); assert.equal((await characters.listVisitorCharacters(a.c.name)).length, 1);}
             await pool.query('update public.auth_user set is_active=false where id=$1', [near.u.id]); await assert.rejects(characters.getVisitorCharacter(near.c.id), {code: 'CHARACTER_NOT_FOUND'}); assert.equal((await characters.listVisitorCharacters(near.c.name)).length, 0);
             assert.deepEqual((await pool.query('select * from public.game_character order by id')).rows, before); assert.equal((await pool.query('select count(*)::int n from public.action_log')).rows[0].n, logs); assert.equal((await characters.getPublicCharacter(dead.u.id, runner.c.id)).character.id, runner.c.id);
         });

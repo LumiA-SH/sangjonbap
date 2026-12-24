@@ -108,6 +108,12 @@
     min-height: 185px;
 }
 
+@media (max-height: 500px) {
+    .survival-sidebar-foot {
+        display: none;
+    }
+}
+
 .survival-sidebar-cutlery {
     position: absolute;
     width: 200px;
@@ -411,15 +417,6 @@
 
 @media (max-width: 1100px) {
     .home-decor-header { right: 0; transform: scale(.76); transform-origin: right top; opacity: .65; }
-
-    .survival-home .survival-profile-body {
-        grid-template-columns: minmax(0, 1.15fr) minmax(115px, 0.43fr) minmax(190px, 0.85fr);
-    }
-
-    .survival-profile .survival-resource-list {
-        padding-left: 18px;
-        border-left: 1px dashed #c9c9c9;
-    }
 }
 
 /* ========================================
@@ -659,7 +656,20 @@
    모바일
 ======================================== */
 
-@media (max-width: 740px) {
+@media (min-width: 741px) and (max-width: 1100px),
+       (min-width: 1281px) and (max-width: 1400px) {
+    .survival-home .survival-profile-body {
+        grid-template-columns: minmax(0, 1fr) minmax(130px, 25%);
+    }
+
+    .survival-profile .survival-resource-list {
+        grid-column: 1 / -1;
+        border-left: 0;
+        padding-left: 0;
+    }
+}
+
+@media (max-width: 1100px), (min-width: 1281px) and (max-width: 1400px) {
     .survival-home .survival-training-slot {
         top: 0;
     }

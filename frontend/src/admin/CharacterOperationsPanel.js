@@ -88,6 +88,18 @@ export default function CharacterOperationsPanel({onDenied,recordId,onOpen}) {
     setStatusDraft(r.character.status);
   }
 
+  async function saveVisibility(id, visible) {
+    const result = await api('/admin/characters/' + id + '/visibility', {
+      method: 'PATCH',
+      body: {is_public: visible, requestKey: crypto.randomUUID()}
+    });
+    setData(current => current?.character.id === id
+      ? {...current, character: {...current.character, is_public: result.is_public}}
+      : current);
+    setRows(current => current.map(row => row.id === id ? {...row, is_public: result.is_public} : row));
+    setMessage(result.is_public ? '공개 목록에 표시했습니다.' : '공개 목록에서 숨겼습니다.');
+  }
+
   async function select(id) {
     const r=await api(`/admin/characters/${id}`);
     applyCharacter(r);
@@ -238,7 +250,7 @@ export default function CharacterOperationsPanel({onDenied,recordId,onOpen}) {
                     </div>
 
                     <div className="public-character-information">
-                      <span>ID <strong>{r.id}</strong></span>
+                      <span>ID <strong>{r.id}</strong> · {r.is_public === false ? '숨김' : '공개'}</span>
                       <span>
                         {r.user_id
                           ? '계정 '+r.user_id+' ('+(r.user_role==='ADMIN'?'관리자':'일반 러너')+')'
@@ -288,6 +300,15 @@ export default function CharacterOperationsPanel({onDenied,recordId,onOpen}) {
               </p>
 
               <div hidden={detailTab==='inventory'}>
+              {detailTab === 'base' && (
+                <label>
+                  <input type="checkbox" checked={data.character.is_public !== false} disabled={busy} onChange={e => {
+                    const visible = e.target.checked;
+                    work(() => saveVisibility(data.character.id, visible));
+                  }}/>
+                  공개 캐릭터 목록에 표시
+                </label>
+              )}
               {detailTab === 'base' && (
                 <AdditionalProfile key={data.character.id} character={data.character} admin disabled={busy}
                   onSaved={profile => setData(current => current?.character.id === data.character.id

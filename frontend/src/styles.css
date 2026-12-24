@@ -354,17 +354,41 @@ body > #root > main:not(.admin-workspace) > section {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
   background: linear-gradient(155deg, #454545, #242428);
   color: var(--survival-white);
 }
 
 .survival-sidebar nav {
+  scrollbar-width: thin;
+  scrollbar-color: #68686b transparent;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y pinch-zoom;
   display: flex;
   flex-direction: column;
   padding: 12px 0;
 }
 
+.survival-sidebar nav::-webkit-scrollbar {
+  width: 6px;
+}
+
+.survival-sidebar nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.survival-sidebar nav::-webkit-scrollbar-thumb {
+  background: #68686b;
+  border-radius: 6px;
+}
+
 .survival-sidebar nav button {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -940,10 +964,7 @@ body > #root > main:not(.admin-workspace) > section {
   }
 
   .survival-app .survival-sidebar {
-    height: 100vh;
-    height: 100dvh;
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden;
     overscroll-behavior: contain;
     padding-bottom: max(24px, env(safe-area-inset-bottom));
     box-sizing: border-box;
@@ -1187,7 +1208,7 @@ body > #root > main:not(.admin-workspace) > section {
    22. RESPONSIVE HOME FEED
 ======================================== */
 
-@media (max-width: 900px) {
+@media (max-width: 1280px) {
   .survival-home > .survival-actions-card,
   .survival-home > .survival-notice,
   .survival-home > .survival-event,

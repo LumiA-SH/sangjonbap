@@ -8,10 +8,10 @@ export const gameTabs = [
 export const adminMenus = [
  ['dashboard', '운영 대시보드'],
  ['notices', '공지사항 관리'],
- ['events', '이벤트 관리'],
+ ['events', '스토리 관리'],
  ['guide-world', '세계관 · 안내'],
  ['guide-system', '시스템 안내 관리'],
- ['guide-schedule', '러닝 일정 관리'],
+ ['guide-schedule', '이벤트 관리'],
  ['items', '아이템'],
  ['products', '상점 상품'],
  ['foods', '음식'],
