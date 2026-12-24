@@ -124,3 +124,76 @@ test('gacha split preparation is atomic, stable on retry and claims each part on
         await raw.end();
     }
 });
+
+import {createSystemFeedRepository} from '../src/modules/public-content/system-feed.js';
+import {sendSystemPost} from '../src/modules/mastodon-system/sender.js';
+
+test('sent feed uses the committed outbox across instances and syncs edits, removals and visibility without resending', {skip:!process.env.ISOLATED_PG_CONFIG}, async()=>{
+ const raw=createIsolatedPool(),schema='feed_db_'+randomUUID().replaceAll('-','');
+ const query=(sql,args)=>raw.query(sql.replaceAll('public.',schema+'.'),args);
+ try{
+  await raw.query('create schema '+schema);
+  await raw.query('create table '+schema+'.mastodon_event(like public.mastodon_event including all); create table '+schema+'.system_config(like public.system_config including all)');
+  await query(fs.readFileSync(new URL('../../supabase/migrations/20261116021026_system_feed_realtime_signal.sql',import.meta.url),'utf8'));
+  const policy={enabled:true,accountId:'123',noticeTag:null,eventTag:null,limit:1,publicOnly:true,excludeReplies:true,excludeBoosts:true};
+  await query("insert into public.system_config(config_key,config_value) values('operating_homepage',$1)",[JSON.stringify(policy)]);
+  const env={MASTODON_SYSTEM_POSTING_ENABLED:'true',MASTODON_SYSTEM_ACCESS_TOKEN:'fixture',MASTODON_SYSTEM_ACCOUNT_ID:'123'};
+  const account={id:'123',username:'System',acct:'System'};
+  const post={id:'1000000000000000001',account,visibility:'private',content:'<p>original</p>'};
+  let now=Date.now(),posts=[post],reads=0;
+  const feed=()=>createSystemFeedRepository({query},{env,now:()=>now,fetcher:async(url,options)=>{
+   assert.equal(options.method,undefined);
+   reads++;
+   return Response.json(url.endsWith('verify_credentials')?account:posts);
+  }});
+  const read=(before=null)=>feed().getSystemFeed('activity',before,{includeFollowers:true});
+  const insert=async key=>(await query("insert into public.mastodon_event(event_type,message,status,dedupe_key,visibility,lease_token,post_payload) values('dice','original','PENDING',$1,'private',gen_random_uuid(),jsonb_build_object('prepared',true)) returning *",[key])).rows[0];
+  const row=await insert('pending');
+  await insert('never-sent');
+  await query("update public.mastodon_event set status='FAILED',remote_status_id='777',sent_at=now() where dedupe_key='never-sent'");
+  const empty=await read();
+  assert.deepEqual(empty.records,[]);
+  await feed().reconcileSentFeed();
+  assert.equal(reads,0);
+  const outbox=createSystemOutbox({query});
+  const publish=async(event,body)=>sendSystemPost({...outbox,claim:async()=>({...event,post_payload:null})},env,{
+   fetcher:async url=>Response.json(url.endsWith('verify_credentials')?account:body)
+  });
+  assert.equal((await publish(row,post)).state,'SENT');
+  const first=await read();
+  assert.notEqual(first.revision,empty.revision);
+  assert.deepEqual(first.records.map(r=>r.id),[post.id]);
+  assert.equal(first.records[0].text,'original');
+  assert.equal(reads,0);
+  const older={...post,id:'999999999999999999',visibility:'unlisted'};
+  await publish(await insert('older'),older);
+  await publish(await insert('duplicate'),older);
+  const paged=await read();
+  assert.equal(paged.nextBefore,post.id);
+  const second=await read(paged.nextBefore);
+  assert.deepEqual(second.records.map(r=>r.id),[older.id]);
+  assert.equal(second.nextBefore,null);
+  assert.equal(reads,0);
+  posts=[post,older];
+  now+=310000;
+  await feed().reconcileSentFeed();
+  assert.equal((await read()).revision,paged.revision);
+  assert.equal(reads,2);
+  now+=310000;
+  posts=[{...post,content:'<p>edited</p>'},{...older,visibility:'direct'}];
+  await feed().reconcileSentFeed();
+  const edited=await read();
+  assert.notEqual(edited.revision,paged.revision);
+  assert.equal(edited.records[0].text,'edited');
+  assert.equal(edited.nextBefore,null);
+  now+=310000;
+  posts=[];
+  await feed().reconcileSentFeed();
+  assert.deepEqual((await read()).records,[]);
+  const original=(await query('select status,message,post_payload from public.mastodon_event where id=$1',[row.id])).rows[0];
+  assert.equal(original.status,'SENT');
+  assert.equal(original.message,'original');
+  assert.equal(original.post_payload.prepared,true);
+  assert.equal(reads,6);
+ }finally{await raw.query('drop schema if exists '+schema+' cascade');await raw.end();}
+});

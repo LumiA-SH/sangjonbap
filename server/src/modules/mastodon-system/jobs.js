@@ -1,3 +1,4 @@
+import {createSystemFeedRepository} from '../public-content/system-feed.js';
 import {createHash} from 'node:crypto';
 import {enqueueSystemEvent,createSystemOutbox,flushSystemPostWakeups,discardSystemPostWakeups} from './outbox.js';
 import {sendSystemPost} from './sender.js';
@@ -48,11 +49,21 @@ export async function runSystemPostBatch(send,{sleep=ms=>new Promise(resolve=>se
 // Neither API requests nor app startup call this function.
 export function createSystemPostJob(pool,env,{fetcher=fetch}={}){
  const outbox=createSystemOutbox(pool);
+ const feed=createSystemFeedRepository(pool,{env,fetcher});
  return async()=>{
   if(env.MASTODON_SYSTEM_POSTING_ENABLED!=='true')return {state:'HOLD'};
   if(!env.MASTODON_SYSTEM_ACCESS_TOKEN?.trim()||!/^\d+$/.test(env.MASTODON_SYSTEM_ACCOUNT_ID||''))throw Error('SYSTEM_POST_SETTINGS_REQUIRED');
   await enqueueOpenAreas(pool);
-  return runSystemPostBatch(()=>sendSystemPost(outbox,env,{fetcher}));
+  const result=await runSystemPostBatch(()=>sendSystemPost(outbox,env,{fetcher}));
+  if(result.state==='IDLE'){
+   try{
+    await feed.reconcileSentFeed();
+   }catch{
+    // A failed read must never result in a second delivery.
+    console.warn('System feed reconciliation deferred');
+   }
+  }
+  return result;
  };
 }
 

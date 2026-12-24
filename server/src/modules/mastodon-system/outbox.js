@@ -155,11 +155,13 @@ export function createSystemOutbox(pool,{dedupeKey=null}={}) {
         throw error;
       } finally {c.release();}
     },
-    async finish(row,{remoteId=null,error=null,retry=false,delay=300}){
+    async finish(row,{remoteId=null,snapshot=null,error=null,retry=false,delay=300}){
       const result=await pool.query(`update public.mastodon_event set status=$3::varchar,remote_status_id=$4,last_error=$5,
+        post_payload=case when $3='SENT' and $8::jsonb is not null
+         then coalesce(post_payload,'{}'::jsonb)||jsonb_build_object('feed',$8::jsonb) else post_payload end,
         delivery_enabled=($6 and auto_retry and retry_count<max_attempts),sent_at=case when $3='SENT' then clock_timestamp() else sent_at end,
         next_attempt_at=clock_timestamp()+(greatest($7::integer,retry_delay_seconds)*interval '1 second'),lease_token=null,lease_until=null
-        where id=$1 and lease_token=$2`,[row.id,row.lease_token,remoteId?'SENT':'FAILED',remoteId,error,retry,delay]);
+        where id=$1 and lease_token=$2`,[row.id,row.lease_token,remoteId?'SENT':'FAILED',remoteId,error,retry,delay,snapshot ? JSON.stringify(snapshot) : null]);
       if(result.rowCount!==1)throw Error('POST_LEASE_LOST');
     }
   };

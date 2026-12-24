@@ -1,3 +1,4 @@
+import {feedSnapshot} from '../public-content/system-feed.js';
 const instance='https://survival-bob.site';
 const limits = new WeakMap();
 
@@ -67,5 +68,7 @@ export async function sendSystemPost(outbox,env,{fetcher=fetch}={}) {
   if(typeof body?.id!=='string'||!/^\d+$/.test(body.id)){
     await outbox.finish(row,{error:'DELIVERY_UNCERTAIN'});return {state:'FAILED',reason:'DELIVERY_UNCERTAIN'};
   }
-  await outbox.finish(row,{remoteId:body.id});return {state:'SENT'};
+  const snapshot = feedSnapshot(body, accountId, row.message, Date.now());
+  await outbox.finish(row,{remoteId:body.id,snapshot});
+  return {state:'SENT'};
 }
