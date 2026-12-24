@@ -1,9 +1,11 @@
+import {Buffer} from 'node:buffer';
 import {createHash} from 'node:crypto';
 import {AppError} from '../../shared/http.js';
 import {readPolicy} from '../admin/operating-policy.js';
 
 const instance='https://survival-bob.site';
 const id=value=>typeof value==='string'&&/^[1-9][0-9]{0,29}$/.test(value);
+const connectionUnavailable=()=>new AppError(503,'SYSTEM_FEED_REALTIME_UNAVAILABLE','최근 기록 실시간 연결 설정을 확인하세요.');
 const unavailable=()=>new AppError(503,'SYSTEM_FEED_UNAVAILABLE','시스템 계정 게시글을 불러오지 못했습니다. 잠시 후 다시 확인해 주세요.');
 export function postText(html){
  return String(html||'').replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,'')
@@ -49,9 +51,21 @@ export function createSystemFeedRepository(pool,{fetcher=fetch,now=Date.now,env=
   try{return await promise;}catch(e){cache.delete(key);retryAt=Math.max(retryAt,now()+10000);throw e;}
  }
  return {async getSystemFeedConnection(){
-  // Public project anon key: read-only invalidation signal, never a System/OAuth/service token.
-  // Do not depend on reserved runtime variables being forwarded to the application.
-  return {url:'wss://grkohfxvafbquhmgnvwj.supabase.co/realtime/v1/websocket',key:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdya29oZnh2YWZicXVobWdudndqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTExNTM1NzMsImV4cCI6MjEwNjcyOTU3M30.dyHSV34MSipTExh-HIXfsBLjdofccBgFXNvbElors0A",table:'system_feed_signal'};
+  const ref=env.EDGE_PROJECT_REF;
+  const key=env.SUPABASE_ANON_KEY;
+  if(!/^[a-z]{20}$/.test(ref||'') || typeof key !== 'string') throw connectionUnavailable();
+  // Supabase supplies either an opaque publishable key or a legacy anon JWT.
+  if(!/^sb_publishable_[A-Za-z0-9_-]{20,}$/.test(key)){
+   if(key.split('.').length !== 3) throw connectionUnavailable();
+   let claims;
+   try {
+    claims=JSON.parse(Buffer.from(key.split('.')[1],'base64url').toString('utf8'));
+   } catch {
+    throw connectionUnavailable();
+   }
+   if(claims?.ref!==ref || claims.role!=='anon') throw connectionUnavailable();
+  }
+  return {url:`wss://${ref}.supabase.co/realtime/v1/websocket`,key,table:'system_feed_signal'};
  },async getSystemFeedRevision(){
   const policy=await readPolicy(pool,'homepage');
   return {enabled:policy.enabled,revision:await revisionFor(policy)};

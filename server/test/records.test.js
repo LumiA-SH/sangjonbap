@@ -175,9 +175,24 @@ test('sent revision checks never call Mastodon; unchanged sends share cache and 
 });
 
 
-test('realtime connection works without runtime anon env and never exposes privileged credentials',async()=>{
- for(const value of [undefined,'private-token','header.'+Buffer.from(JSON.stringify({role:'service_role'})).toString('base64url')+'.signature']){
-  const config=await createSystemFeedRepository({}, {env:{SUPABASE_ANON_KEY:value,MASTODON_SYSTEM_ACCESS_TOKEN:'never-expose'}}).getSystemFeedConnection();
-  const claims=JSON.parse(Buffer.from(config.key.split('.')[1],'base64url'));assert.equal(claims.role,'anon');assert.equal(claims.ref,'grkohfxvafbquhmgnvwj');assert.equal(config.table,'system_feed_signal');assert.notEqual(config.key,value);assert.ok(!JSON.stringify(config).includes('never-expose'));
+test('realtime uses the configured project and only its public anon key', async () => {
+ const refs=['grkohfxvafbquhmgnvwj','jqlpjpixvxjmewwfidps'];
+ const fixture=(ref,role)=>'header.'+Buffer.from(JSON.stringify({ref,role})).toString('base64url')+'.signature';
+ const connect=(ref,key)=>createSystemFeedRepository({}, {env:{
+  EDGE_PROJECT_REF:ref, SUPABASE_ANON_KEY:key, MASTODON_SYSTEM_ACCESS_TOKEN:'never-expose'
+ }}).getSystemFeedConnection();
+ for(const ref of refs){
+  const key=fixture(ref,'anon');
+  assert.deepEqual(await connect(ref,key),{
+   url:'wss://'+ref+'.supabase.co/realtime/v1/websocket',key,table:'system_feed_signal'
+  });
+  const publishable='sb_publishable_'+'x'.repeat(32);
+  assert.deepEqual(await connect(ref,publishable),{
+   url:'wss://'+ref+'.supabase.co/realtime/v1/websocket',key:publishable,table:'system_feed_signal'
+  });
+  for(const invalid of [undefined,'sb_secret_'+'x'.repeat(32),'sb_publishable_','private-token','a.b.c',fixture(ref,'service_role'),fixture(refs.find(x=>x!==ref),'anon')]){
+   await assert.rejects(connect(ref,invalid),{code:'SYSTEM_FEED_REALTIME_UNAVAILABLE'});
+  }
  }
+ await assert.rejects(connect(undefined,fixture(refs[1],'anon')),{code:'SYSTEM_FEED_REALTIME_UNAVAILABLE'});
 });

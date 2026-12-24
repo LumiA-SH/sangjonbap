@@ -33,30 +33,20 @@ npm.cmd run dev:frontend
 **메모리 데이터와 로그인 세션은 서버 재시작 시 없어집니다.** 화면 새로고침도 다시 로그인해야 합니다.
 종료는 각 터미널에서 Ctrl+C입니다. `.env` 변경 후 서버를 재시작하세요.
 
-## 실제 Sangjonbap DB 연결
+## 러닝 서버와 로컬 개발 환경
 
-대상: `Sangjonbap`, ref `grkohfxvafbquhmgnvwj`.
-2026-10-05 읽기 전용 조회로 public 테이블 28개, 코어 컬럼·제약·identity PK를 확인해 코드를 맞췄습니다.
-이 ZIP을 만들면서 원격 데이터, 테이블, RLS, 정책은 수정하지 않았습니다.
+- 운영 대상은 [생존밥 러닝 프로젝트](https://supabase.com/dashboard/project/jqlpjpixvxjmewwfidps) (`jqlpjpixvxjmewwfidps`)입니다.
+- 웹 앱은 Cloudflare 프록시 `https://api.survivalbob.site/functions/v1/api`를 사용합니다. 최근 기록은 러닝 프로젝트의 Realtime에서 변경 신호만 받고, 본문은 로그인 세션으로 API에서 조회합니다.
+- 운영 작업 전에 `supabase projects list`에서 연결된 프로젝트를 확인하세요. 연결이 필요하면 저장소 루트에서 `supabase link --project-ref jqlpjpixvxjmewwfidps`를 실행하고 다시 확인하세요. `supabase/.temp/`는 로컬에만 둡니다.
+- 운영 DB 연결 문자열과 인증 정보는 서버에서만 관리합니다. 프론트엔드와 Git에 넣지 마세요.
 
-1. [Supabase 프로젝트](https://supabase.com/dashboard/project/grkohfxvafbquhmgnvwj)에서 **Connect → Session pooler**의 연결 문자열을 복사합니다. Windows IPv4 환경에서 사용하기 쉽습니다. 호스트는 직접 추측하지 말고 대시보드에서 복사하세요.
-2. `server/.env`에 `DATA_MODE=supabase`, `DATABASE_URL=복사한 연결 문자열`을 설정합니다. DB 비밀번호의 특수문자는 URL 인코딩합니다. API anon/service_role 키가 아니라 **PostgreSQL 연결 문자열**을 사용하는 구현입니다.
-3. TLS 인증서 검증은 켜져 있습니다. 인증서 오류가 있으면 대시보드의 신뢰할 수 있는 CA 인증서를 내려받아 `DATABASE_CA_PATH=인증서경로`에 설정하세요. 검증을 끄지 마세요. URI의 SSL 옵션은 코드에서 제거하고 검증 설정을 명시합니다.
-4. DB가 비어 있으면 `supabase/dev-account.sql`을 검토한 뒤 Supabase SQL Editor에서 **한 번** 실행하세요. 기존 테이블에 개발 캐릭터와 USER 계정 한 쌍을 트랜잭션으로 만듭니다. 자동 실행되지 않으며 매번 새 계정이 만들어집니다. 이미 연결된 계정이 있으면 SQL을 실행할 필요가 없습니다.
-5. 반환된 `dev_auth_user_id`를 `DEV_AUTH_USER_ID`로 설정합니다. 브라우저에서 사용자 ID를 지정할 수 없습니다.
-6. 아래 연결 점검 후 서버를 시작합니다.
+### 로컬 DB 연동이 필요한 경우
 
-```powershell
-npm.cmd run db:check
-npm.cmd run dev:server
-```
+기본 개발 환경은 `server/.env`에 `DATA_MODE=memory`, `DATABASE_URL=`을 사용합니다. 개발 로그인이나 테스트 계정 생성에 운영 DB를 사용하지 마세요.
 
-`db:check`는 실제 연결과 필수 테이블·컬럼 접근을 확인하며 데이터를 쓰지 않습니다.
-원격 DB의 메타데이터 조회는 검증했지만, 사용자 비밀번호가 없으므로 이 ZIP의 DATABASE_URL을 통한 실제 연결·쓰기 테스트는 실행하지 않았습니다.
-
-서버의 DB 계정은 서버에만 보관합니다. 대시보드 postgres 계정은 개발 연결용으로 강한 권한을 갖고 RLS를 우회할 수 있으므로 API가 매 요청 활성 사용자와 캐릭터 소유권을 검증합니다.
-프론트에는 Supabase SDK, DB 키, DB 직접 요청이 없습니다. 기존 RLS를 끄거나 anon 정책을 열 필요가 없습니다.
-배포 전에는 최소권한 DB 계정과 실제 인증 설계를 별도로 적용하세요.
+1. 격리된 테스트 DB를 준비하고 `DATA_MODE=supabase`와 해당 DB의 `DATABASE_URL`을 설정하세요. TLS 검증을 유지하고, 필요한 경우 신뢰할 수 있는 CA 인증서 경로를 `DATABASE_CA_PATH`에 지정하세요.
+2. 테스트 계정의 ID를 `DEV_AUTH_USER_ID`로 지정하세요. 계정이 없다면 테스트 DB에서만 `supabase/dev-account.sql`을 검토 후 실행하세요.
+3. `npm.cmd run db:check`로 연결을 확인하고 `npm.cmd run dev:server`로 시작하세요.
 
 ## 포함 API
 

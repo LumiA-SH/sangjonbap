@@ -1,5 +1,5 @@
 const publicOrigin = 'https://api.survivalbob.site';
-const upstream = 'https://grkohfxvafbquhmgnvwj.supabase.co';
+const upstream = 'https://jqlpjpixvxjmewwfidps.supabase.co';
 const prefix = '/functions/v1/api';
 
 export async function proxy(request, env, fetchImpl = fetch) {

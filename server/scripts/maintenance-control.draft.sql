@@ -52,7 +52,7 @@ BEGIN
  SELECT count(*),min(decrypted_secret) INTO token_count,token FROM vault.decrypted_secrets WHERE name='maintenance_secret';
  IF token_count<>1 OR token IS NULL OR length(token)<32 THEN RAISE EXCEPTION 'Maintenance Vault secret unavailable'; END IF;
  request:=net.http_post(
-   url:='https://grkohfxvafbquhmgnvwj.supabase.co/functions/v1/maintenance/'||job,
+   url:='https://jqlpjpixvxjmewwfidps.supabase.co/functions/v1/maintenance/'||job,
    headers:=jsonb_build_object('Content-Type','application/json','x-maintenance-secret',token),
    body:='{}'::jsonb,timeout_milliseconds:=120000);
  INSERT INTO maintenance_control.http_run(request_id,job) VALUES(request,job);

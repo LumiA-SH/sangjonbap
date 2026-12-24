@@ -468,11 +468,30 @@ test('recent feed updates on push without polling, retains content and coalesces
  }finally{jest.useRealTimers();}
 });
 
+test.each([
+ ['previous project', 'wss://grkohfxvafbquhmgnvwj.supabase.co/realtime/v1/websocket', 'system_feed_signal'],
+ ['other host', 'wss://example.invalid/realtime/v1/websocket', 'system_feed_signal'],
+ ['other table', 'wss://jqlpjpixvxjmewwfidps.supabase.co/realtime/v1/websocket', 'other_table']
+])('realtime rejects %s before opening a socket', async (_, url, table) => {
+ const actual = jest.requireActual('./systemFeedUpdates');
+ const Socket = jest.fn();
+ const onError = jest.fn();
+ api.mockResolvedValue({url, table, key: 'public-fixture'});
+ const stop = actual.subscribeSystemFeed({onChange: jest.fn(), onError, Socket});
+ try {
+  await act(async () => {});
+  expect(Socket).not.toHaveBeenCalled();
+  expect(onError).toHaveBeenCalledWith(expect.objectContaining({code: 'SYSTEM_FEED_REALTIME_UNAVAILABLE'}));
+ } finally {
+  stop();
+ }
+});
+
 test('realtime signal joins, catches up, handles changes, heartbeats and cleans up',async()=>{
  jest.useFakeTimers();const sockets=[];
  class FakeSocket{constructor(url){this.url=url;sockets.push(this);this.send=jest.fn();this.close=jest.fn();}}
  const actual=jest.requireActual('./systemFeedUpdates'),changed=jest.fn(),error=jest.fn();
- api.mockResolvedValue({url:'wss://grkohfxvafbquhmgnvwj.supabase.co/realtime/v1/websocket',key:'public-fixture',table:'system_feed_signal'});
+ api.mockResolvedValue({url:'wss://jqlpjpixvxjmewwfidps.supabase.co/realtime/v1/websocket',key:'public-fixture',table:'system_feed_signal'});
  const stop=actual.subscribeSystemFeed({onChange:changed,onError:error,Socket:FakeSocket});
  try{
   await act(async()=>{});const ws=sockets[0];ws.onopen();const join=JSON.parse(ws.send.mock.calls[0][0]);expect(join.payload.config.postgres_changes[0].table).toBe('system_feed_signal');

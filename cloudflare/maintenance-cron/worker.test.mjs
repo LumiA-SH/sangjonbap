@@ -7,7 +7,7 @@ const response=(status,body)=>new Response(JSON.stringify(body),{status});
 const good=url=>response(200,{ok:true,data:url.endsWith('daily-reset')?{reset:{completed:[]}}:{expired:2,result:{expired:2,failed:0,deferred:0}}});
 const options={log:()=>{}};
 test('KST boundary',()=>{assert.equal(kstDate(event.scheduledTime),'2026-11-09');assert.equal(kstDate(event.scheduledTime-1),'2026-11-08');});
-test('two independent paths and request contract',async()=>{const calls=[];const out=await runScheduled(event,env,{...options,fetcher:async(u,o)=>{calls.push(u);assert.equal(o.headers['x-maintenance-secret'],secret);assert.equal(o.headers.Origin,undefined);assert.equal(o.redirect,'manual');assert.equal(o.method,'POST');assert.equal(o.body,'{}');return good(u);}});assert.equal(calls.length,2);assert.ok(calls.every(u=>u.startsWith('https://grkohfxvafbquhmgnvwj.supabase.co/functions/v1/maintenance/')));assert.deepEqual(out.map(x=>x.status),['SKIPPED','OK']);});
+test('two independent paths and request contract',async()=>{const calls=[];const out=await runScheduled(event,env,{...options,fetcher:async(u,o)=>{calls.push(u);assert.equal(o.headers['x-maintenance-secret'],secret);assert.equal(o.headers.Origin,undefined);assert.equal(o.redirect,'manual');assert.equal(o.method,'POST');assert.equal(o.body,'{}');return good(u);}});assert.equal(calls.length,2);assert.ok(calls.every(u=>u.startsWith('https://jqlpjpixvxjmewwfidps.supabase.co/functions/v1/maintenance/')));assert.deepEqual(out.map(x=>x.status),['SKIPPED','OK']);});
 test('midnight only daily; unknown event ignored',async()=>{let n=0;const deps={...options,fetcher:async u=>{n++;return good(u);}};await runScheduled({...event,cron:MIDNIGHT},env,deps);assert.equal(n,1);await runScheduled({...event,cron:'unknown'},env,deps);assert.equal(n,1);});
 test('missing secret makes no calls',async()=>{const out=await runScheduled(event,{}, {...options,fetcher:()=>{throw Error('must not call');}});assert.ok(out.every(x=>x.status==='CONFIG_ERROR'));});
 for(const status of [401,403,503])test(`HTTP ${status} not success`,async()=>{const out=await runScheduled(event,env,{...options,fetcher:async()=>response(status,{ok:true})});assert.ok(out.every(x=>x.status==='FAILED'));});
@@ -31,6 +31,6 @@ test('posting is opt-in and independent; HOLD is never success',async()=>{
 test('posting minute never invokes gameplay; half-hour stays gameplay-only',async()=>{
  const calls=[];const enabled={...env,SYSTEM_POSTING_SCHEDULE_ENABLED:'true'};
  await runScheduled({...event,cron:POSTS},enabled,{log:()=>{},fetcher:async u=>{calls.push(u);return response(200,{ok:true,data:{state:'SENT',sent:5,attempted:5}});}});
- assert.deepEqual(calls,['https://grkohfxvafbquhmgnvwj.supabase.co/functions/v1/maintenance/system-posts']);
+ assert.deepEqual(calls,['https://jqlpjpixvxjmewwfidps.supabase.co/functions/v1/maintenance/system-posts']);
  calls.length=0;await runScheduled(event,enabled,{log:()=>{},fetcher:async u=>{calls.push(u);return good(u);}});assert.equal(calls.length,2);assert.ok(calls.every(u=>!u.endsWith('/system-posts')));
 });

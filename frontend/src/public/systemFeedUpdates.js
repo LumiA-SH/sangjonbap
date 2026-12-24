@@ -1,5 +1,7 @@
 import {api} from '../api/client';
 
+const feedSocketUrl = 'wss://jqlpjpixvxjmewwfidps.supabase.co/realtime/v1/websocket';
+
 // A public, opaque invalidation signal only. Post bodies still require the game session.
 export function subscribeSystemFeed({onChange, onError, onConnected = () => {}, Socket = WebSocket}) {
  let stopped = false;
@@ -58,8 +60,8 @@ export function subscribeSystemFeed({onChange, onError, onConnected = () => {}, 
    if (!config) config = await api('/public/system-feed/connection', {background: true});
    if (stopped || socket || document.visibilityState === 'hidden') return;
 
-   if (config.url !== 'wss://grkohfxvafbquhmgnvwj.supabase.co/realtime/v1/websocket' || config.table !== 'system_feed_signal') {
-    throw Error('실시간 연결 설정을 확인하세요.');
+   if (config.url !== feedSocketUrl || config.table !== 'system_feed_signal') {
+    throw Object.assign(new Error('실시간 연결 설정을 확인하세요.'), {code: 'SYSTEM_FEED_REALTIME_UNAVAILABLE'});
    }
 
    const ws = new Socket(config.url + '?apikey=' + encodeURIComponent(config.key) + '&vsn=1.0.0');
