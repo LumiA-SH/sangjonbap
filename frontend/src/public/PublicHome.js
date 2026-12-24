@@ -13,6 +13,7 @@ const publicMenus = [
 ];
 
 export default function PublicHome({
+                                       authChecked = true,
                                        provider,
                                        authError,
                                        devKey,
@@ -84,7 +85,7 @@ export default function PublicHome({
                     <span>OFFICIAL NOTICE</span>
                     <h3>공지사항</h3>
                 </div>
-                <NoticeFeed preview onMore={()=>onNavigate('feed-notice')}/>
+                <NoticeFeed preview active={authChecked} onMore={()=>onNavigate('feed-notice')}/>
             </section>
         </section>
     );

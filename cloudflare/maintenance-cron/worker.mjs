@@ -14,7 +14,7 @@ export async function runScheduled(event,env,{fetcher=fetch,log=e=>console.log(J
    if(typeof env.MAINTENANCE_SECRET!=='string'||env.MAINTENANCE_SECRET.length<32)return finish('CONFIG_ERROR');
    const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(new Error('timeout'));},timeoutMs);});
    const work=(async()=>{
-    const response=await fetcher(`${BASE}/${operation}`,{method:'POST',redirect:'manual',signal:controller.signal,headers:{'x-maintenance-secret':env.MAINTENANCE_SECRET,'Content-Type':'application/json'},body:'{}'});
+    const response=await fetcher(`${BASE}/${operation}`,{method:'POST',redirect:'manual',signal:controller.signal,headers:{'x-region':'ap-northeast-1','x-maintenance-secret':env.MAINTENANCE_SECRET,'Content-Type':'application/json'},body:'{}'});
     let body;try{body=await response.json();}catch{return finish('INVALID_RESPONSE');}
     if(entry.status)return {...entry};
     entry.httpStatus=response.status;

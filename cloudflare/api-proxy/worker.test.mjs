@@ -36,3 +36,15 @@ test('OPTIONS forwards original CORS headers and response unchanged',async()=>{
         assert.equal(opts.method,'OPTIONS');assert.equal(opts.headers.get('access-control-request-method'),'GET');return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'https://survivalbob.site','Access-Control-Allow-Credentials':'true'}});
     });assert.equal(r.status,204);assert.equal(r.headers.get('access-control-allow-credentials'),'true');
 });
+
+test('pin the database region even when the browser supplies both overrides', async () => {
+    const request = new Request(base + '/public/events?forceFunctionRegion=us-east-1&keep=1', {
+        headers: {'x-region': 'ap-southeast-1'}
+    });
+    const response = await proxy(request, env, async (url, options) => {
+        assert.equal(options.headers.get('x-region'), 'ap-northeast-1');
+        assert.equal(new URL(url).search, '?keep=1');
+        return new Response('{}', {headers: {'x-sb-edge-region': 'ap-northeast-1'}});
+    });
+    assert.equal(response.headers.get('x-sb-edge-region'), 'ap-northeast-1');
+});

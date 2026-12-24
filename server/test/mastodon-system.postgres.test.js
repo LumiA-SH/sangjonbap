@@ -11,7 +11,7 @@ test('existing outbox isolated migration, atomic rollback, dedupe and concurrent
     try {
         await raw.query(`create table ${schema}.mastodon_event(like public.mastodon_event including all);create table ${schema}.system_config(like public.system_config including all)`);
         await pool.query('alter table public.mastodon_event drop column post_payload');
-        await pool.query(fs.readFileSync(new URL('../../supabase/migrations/20261211044914_gacha_post_payload.sql', import.meta.url), 'utf8'));
+        await pool.query(fs.readFileSync(new URL('../../supabase/migrations/20261211091803_gacha_post_payload.sql', import.meta.url), 'utf8'));
         await pool.query("insert into public.system_config(config_key,config_value) values('operating_announcements',$1)", [JSON.stringify({events: {death: {enabled: true, visibility: 'unlisted', template: '{character} 사망', retryEnabled: true, maxAttempts: 3, retryMinutes: 5}}})]);
         const event = {type: 'death', key: '1:1', values: {character: '테스트'}};
         const c = await pool.connect(); await c.query('begin'); await enqueueSystemEvent(c, event); await c.query('rollback'); c.release();

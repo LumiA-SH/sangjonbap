@@ -57,3 +57,19 @@ test('pending requests count concurrent calls and clear on network failure witho
  pending[1].reject(new Error('offline'));await failure;stop();
  expect(counts).toEqual([0,1,2,1,0]);expect(global.fetch).toHaveBeenCalledTimes(2);
 });
+
+test('overlapping reads share a request only until a mutation or session change', async () => {
+    const response = {ok: true, json: async () => ({ok: true, data: {}})};
+    global.fetch = jest.fn().mockResolvedValue(response);
+    const first = api('/characters/me');
+    expect(api('/characters/me')).toBe(first);
+    const write = api('/training', {method: 'POST'});
+    const next = api('/characters/me');
+    expect(next).not.toBe(first);
+    setToken('local-fixture');
+    const switched = api('/characters/me');
+    expect(switched).not.toBe(next);
+    await Promise.all([first, write, next, switched]);
+    await api('/characters/me');
+    expect(global.fetch).toHaveBeenCalledTimes(5);
+});

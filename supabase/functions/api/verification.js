@@ -1,3 +1,4 @@
+import {performanceMiddleware} from '../../../server/src/shared/performance.js';
 import {requireProxySecret} from './proxy-auth.js';
 import express from 'express';
 import {Buffer} from 'node:buffer';
@@ -31,6 +32,7 @@ export function createVerificationApi(env, options = {}) {
     app.set('env', 'production');
     app.disable('x-powered-by');
     app.use(requireProxySecret(env.EDGE_PROXY_SECRET));
+    app.use(performanceMiddleware(env));
     app.use((req, res, next) => {
         res.locals.requestId = randomUUID();
         res.set('Cache-Control', 'no-store');

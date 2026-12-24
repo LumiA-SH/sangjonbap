@@ -79,6 +79,15 @@ export async function applyDailyCharacterReset(client,before,{day,bloodDecay,dec
 
 export function createDailyRecovery(pool) {
     return async function recoverDailyReset() {
+        // A current checkpoint needs no exclusive lock. A pending reset is always
+        // rechecked under FOR UPDATE below. Writes still pass the shared daily gate.
+        const check = (await pool.query(`select start_date::text, last_completed_date::text,
+            (statement_timestamp() at time zone 'Asia/Seoul')::date::text as today
+            from public.daily_reset_state where singleton=true`)).rows[0];
+        if (check?.start_date === null) return {hold:'DAILY_RESET_START_HOLD'};
+        if (check && !nextPendingDate(check.start_date, check.last_completed_date, check.today)) {
+            return {completed:[]};
+        }
         const client=await pool.connect();
         try {
             await client.query('begin');

@@ -10,6 +10,7 @@ export function subscribeSystemFeed({onChange, onError, onConnected = () => {}, 
  let retry = null;
  let heartbeat = null;
  let deadline = null;
+ let catchUp = null;
  let config = null;
  let attempt = 0;
  let ref = 0;
@@ -19,6 +20,7 @@ export function subscribeSystemFeed({onChange, onError, onConnected = () => {}, 
 
  const clear = () => {
   clearTimeout(deadline);
+  clearTimeout(catchUp);
   clearInterval(heartbeat);
   deadline = null;
   heartbeat = null;
@@ -123,7 +125,9 @@ export function subscribeSystemFeed({onChange, onError, onConnected = () => {}, 
       awaitingHeartbeat = send('heartbeat', {}, 'phoenix');
      }, 25000);
 
-     onChange();
+     // Wait for the subscription confirmation to cover changes during the join.
+     // Older servers may only acknowledge the channel.
+     catchUp = setTimeout(onChange, 1000);
      return;
     }
 
@@ -133,6 +137,7 @@ export function subscribeSystemFeed({onChange, onError, onConnected = () => {}, 
     }
 
     if (message.event === 'system' && message.payload?.status === 'ok') {
+     clearTimeout(catchUp);
      onConnected();
      onChange();
     }

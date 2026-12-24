@@ -85,3 +85,13 @@ test('registered legacy callback can be kept without changing API base or allowi
     assert.equal(config.apiBase, env.PUBLIC_API_BASE_URL);
     for (const value of ['https://evil.example/callback', legacy + '?next=bad', legacy + '/', legacy.replace('https:', 'http:')]) assert.throws(() => loadEdgeConfig({...env, MASTODON_REDIRECT_URI: value}));
 });
+
+test('only the HTTP API increases the lazy pool, within a bounded range', async () => {
+    for (const [value, expected] of [[undefined, 2], ['1', 1], ['3', 3], ['99', 2]]) {
+        const {pool} = createEdgeApi({...env, EDGE_API_POOL_MAX: value});
+        assert.equal(pool.options.max, expected);
+        assert.equal(pool.options.idleTimeoutMillis, 15000);
+        assert.equal(pool.totalCount, 0);
+        await pool.end();
+    }
+});

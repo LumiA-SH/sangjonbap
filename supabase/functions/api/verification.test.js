@@ -119,7 +119,8 @@ test('OAuth admin namespace requires server role, protects writes and never open
 test('limited game testing opens published reads and only active OAuth admins or participants',async t=>{
  const runtime=createVerificationApi({...env,MASTODON_CLIENT_ID:'fixture',MASTODON_CLIENT_SECRET:'fixture'},{oauthEnabled:true,adminEnabled:true,gameTestingEnabled:true,poolFactory:()=>({query(){throw Error('Unexpected SQL');}})});
  let user={id:'306',role:'ADMIN',is_active:true,character_id:'9',game_test_enabled:false},writes=0,resets=0;
- runtime.repository.getOAuthSession=async()=>user;
+ let sessionReads = 0;
+ runtime.repository.getOAuthSession = async () => {sessionReads++; return user;};
  runtime.repository.getPublicContent=async()=>({content:null});
  runtime.repository.getAnemiaPolicy=async()=>({settings:null});
  runtime.repository.recoverDailyReset=async()=>{resets++;return {hold:true};};
@@ -133,6 +134,7 @@ test('limited game testing opens published reads and only active OAuth admins or
  assert.equal((await call('/api/public/guides/world',{headers:proxy})).status,200);assert.equal(resets,0);
  assert.equal((await call('/api/characters/me',{headers:proxy})).status,401);
  assert.equal((await call('/api/characters/me')).status,200);
+ assert.equal(sessionReads, 1);
  const post={method:'POST',body:JSON.stringify({requestKey:'12345678-1234-4234-8234-123456789012'})};
  assert.equal((await call('/api/training',post)).status,200);assert.equal(writes,1);
  user={...user,id:'2',role:'USER'};

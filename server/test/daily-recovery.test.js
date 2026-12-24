@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {recoveryDecayReason} from '../src/modules/daily/recovery.js';
+import {createDailyRecovery, recoveryDecayReason} from '../src/modules/daily/recovery.js';
 import {millisecondsUntilKstMidnight, startDailyScheduler} from '../src/modules/daily/scheduler.js';
 import {createApp} from '../src/app.js';
 import {createMemoryRepository} from '../src/db/memory.js';
@@ -33,4 +33,16 @@ test('gameplay gate authenticates before recovery and propagates recovery HOLD',
     const result = await fetch(base + '/characters/me', {headers: {Authorization: `Bearer ${token}`}});
     assert.equal(result.status, 503); assert.equal(calls, 1);
     assert.equal((await fetch(base + '/health')).status, 200);
+});
+
+test('a completed KST day uses a read-only checkpoint without an exclusive lock', async () => {
+    const recover = createDailyRecovery({
+        async query(sql) {
+            assert.match(sql, /Asia\/Seoul/);
+            assert.doesNotMatch(sql, /for update/i);
+            return {rows: [{start_date: '2026-12-01', last_completed_date: '2026-12-24', today: '2026-12-24'}]};
+        },
+        connect() { throw Error('unexpected recovery transaction'); }
+    });
+    assert.deepEqual(await recover(), {completed: []});
 });

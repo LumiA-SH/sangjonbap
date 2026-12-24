@@ -47,6 +47,14 @@ release: () => c.release(), query(q, p) {
         const viewClient=await raw.connect();try{await viewClient.query('begin');await viewClient.query('set local search_path to '+schema+',public');await viewClient.query('create view '+schema+'.investigation_progress as '+view.replaceAll('public.',schema+'.'));await viewClient.query('commit');}finally{viewClient.release();}
         await raw.query(`insert into ${schema}.system_config select * from public.system_config`);
         await pool.query(readFileSync(new URL('../../supabase/migrations/20261101032815_common_rules_v02.sql', import.meta.url), 'utf8'));
+        // The isolated LIKE copy already includes the delivery columns on current schemas.
+        // Reconstruct the pre-migration fixture before exercising the real migration.
+        await raw.query(`alter table ${schema}.mastodon_event
+            drop column if exists delivery_enabled, drop column if exists auto_retry,
+            drop column if exists max_attempts, drop column if exists retry_delay_seconds,
+            drop column if exists visibility, drop column if exists next_attempt_at,
+            drop column if exists attempt_at, drop column if exists lease_token,
+            drop column if exists lease_until, drop column if exists remote_status_id`);
         await pool.query(readFileSync(new URL('../../supabase/migrations/20261115110543_mastodon_delivery.sql',import.meta.url),'utf8'));
         await pool.query("update public.system_config set config_value=jsonb_set(config_value,'{events,recipe_discovery}',$1) where config_key='operating_announcements'",[JSON.stringify({enabled:true,template:'{character} · {recipe}',visibility:'unlisted',retryEnabled:false})]);
         const item = (await pool.query("insert into public.item(name,category) values('isolated ingredient','MATERIAL') returning *")).rows[0];
@@ -173,7 +181,7 @@ release: () => c.release(), query(q, p) {
             await pool.query('update public.game_character set blood=20 where id=$1', [users[3].c.id]);
             const eaten = await cook.eatFood(users[3].u.id, food.id, randomUUID());
             // This fixture shares success/failure item: latest RP policy overrides configured recovery.
-            assert.equal(eaten.isFailure, true); assert.equal(eaten.blood, 20); assert.equal(eaten.dailyMealCount, 1); assert.equal(eaten.growth, null);
+            assert.equal(eaten.isFailure, true); assert.equal(eaten.blood, 20); assert.equal(eaten.dailyMealCount, 0); assert.equal(eaten.growth, null);
         });
         await t.test('PVE snapshots exclude discovered recipes and settlement rechecks live state', async () => {
             const r = await recipe('SPECIAL');

@@ -34,3 +34,15 @@ test('posting minute never invokes gameplay; half-hour stays gameplay-only',asyn
  assert.deepEqual(calls,['https://jqlpjpixvxjmewwfidps.supabase.co/functions/v1/maintenance/system-posts']);
  calls.length=0;await runScheduled(event,enabled,{log:()=>{},fetcher:async u=>{calls.push(u);return good(u);}});assert.equal(calls.length,2);assert.ok(calls.every(u=>!u.endsWith('/system-posts')));
 });
+
+test('scheduled calls use the database region without retries', async () => {
+ const regions = [];
+ await runScheduled({cron: MIDNIGHT, scheduledTime: 0}, {MAINTENANCE_SECRET: 'x'.repeat(40)}, {
+  log() {},
+  async fetcher(url, options) {
+   regions.push(options.headers['x-region']);
+   return new Response('{}', {status: 503});
+  }
+ });
+ assert.deepEqual(regions, ['ap-northeast-1']);
+});

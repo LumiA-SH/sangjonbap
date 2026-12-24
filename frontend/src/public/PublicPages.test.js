@@ -495,7 +495,10 @@ test('realtime signal joins, catches up, handles changes, heartbeats and cleans 
  const stop=actual.subscribeSystemFeed({onChange:changed,onError:error,Socket:FakeSocket});
  try{
   await act(async()=>{});const ws=sockets[0];ws.onopen();const join=JSON.parse(ws.send.mock.calls[0][0]);expect(join.payload.config.postgres_changes[0].table).toBe('system_feed_signal');
-  ws.onmessage({data:JSON.stringify({event:'phx_reply',ref:join.ref,payload:{status:'ok'}})});expect(changed).toHaveBeenCalledTimes(1);
+  ws.onmessage({data:JSON.stringify({event:'phx_reply',ref:join.ref,payload:{status:'ok'}})});
+  ws.onmessage({data:JSON.stringify({event:'system',topic:join.topic,payload:{status:'ok'}})});
+  jest.advanceTimersByTime(1000);
+  expect(changed).toHaveBeenCalledTimes(1);
   ws.onmessage({data:JSON.stringify({topic:join.topic,event:'postgres_changes',payload:{data:{table:'system_feed_signal',type:'UPDATE',record:{revision:'opaque'}}}})});expect(changed).toHaveBeenCalledTimes(2);
   jest.advanceTimersByTime(25000);expect(api).toHaveBeenCalledTimes(1);const hb=JSON.parse(ws.send.mock.calls.at(-1)[0]);expect(hb.event).toBe('heartbeat');
   ws.onmessage({data:JSON.stringify({event:'phx_reply',ref:hb.ref,payload:{status:'ok'}})});

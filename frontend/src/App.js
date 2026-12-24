@@ -207,6 +207,17 @@ function HomeDailyTraining({character, busy, run, refresh, today}) {
   );
 }
 
+const viewSections = {
+  home: ['character'],
+  character: ['character', 'inventory'],
+  inventory: ['character', 'inventory', 'storage', 'cooking'],
+  shop: ['character', 'products'],
+  cooking: ['character', 'inventory', 'cooking'],
+  investigation: ['character', 'areas'],
+  gacha: ['character', 'gachas'],
+  battle: ['character', 'inventory']
+};
+
 export default function App() {
   const [key, setKey] = useState('');
   const [anemiaPolicy, setAnemiaPolicy] = useState(null);
@@ -226,6 +237,7 @@ export default function App() {
   }, [menuOpen]);
 
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
   const [loggedIn, setLoggedIn] = useState(false);
   const [provider, setProvider] = useState(null);
   const [authError, setAuthError] = useState(null);
@@ -251,8 +263,8 @@ export default function App() {
   const [now, setNow] = useState(() => new Date());
 
   const running = useRef(false);
-  const adminWasOpen = useRef(false);
-  const lastDataView = useRef(null);
+  const activeSections = useRef(['character']);
+  const latestRead = useRef(new Map());
   const accountMenuRef = useRef(null);
 
   useEffect(() => {
@@ -274,31 +286,6 @@ export default function App() {
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [accountMenuOpen]);
-
-  async function refreshAfterAdmin(){
-    try{
-      const result=await api('/characters/me');
-      setCharacter(result.character);
-      setErrors(previous=>({...previous,character:undefined}));
-    }catch(error){
-      setErrors(previous=>({...previous,character:error.message}));
-    }
-  }
-
-  useEffect(()=>{
-    if(adminOpen){
-      adminWasOpen.current=true;
-      return;
-    }
-
-    if(!adminWasOpen.current)return;
-    adminWasOpen.current=false;
-
-    if(loggedIn&&user?.character_id){
-      refreshAfterAdmin();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[adminOpen,loggedIn,user?.character_id]);
 
   useEffect(() => {
     if (!loggedIn || !user?.character_id) {
@@ -332,6 +319,7 @@ export default function App() {
   useEffect(() => {
     let live = true;
     setAuthError(null);
+    setAuthChecked(false);
 
     api('/auth/config')
         .then(async config => {
@@ -354,10 +342,6 @@ export default function App() {
               if (live) {
                 setUser(data.user);
                 setLoggedIn(true);
-
-                if (data.user.character_id) {
-                  await refreshAll('mastodon');
-                }
               }
             } catch (error) {
               if (live && error.status !== 401) {
@@ -368,7 +352,8 @@ export default function App() {
         })
         .catch(error => {
           if (live) setAuthError(error);
-        });
+        })
+        .finally(() => { if (live) setAuthChecked(true); });
 
     return () => {
       live = false;
@@ -394,7 +379,7 @@ export default function App() {
     }
   }
 
-  async function refreshAll(sections = null, refreshBattle = true) {
+  async function refreshAll(sections = activeSections.current, refreshBattle = true) {
     const requests = [
       ['gachas', '/gacha/catalog', data => setGachas(data.gachas)],
       ['cooking', '/cooking/catalog', setCooking],
@@ -410,11 +395,16 @@ export default function App() {
       }]
     ].filter(([name]) => !Array.isArray(sections) || sections.includes(name));
 
+    const sequence = {};
+    for (const [name] of requests) latestRead.current.set(name, sequence);
     const results = await Promise.allSettled(requests.map(([, path]) => api(path)));
+    const current = requests.filter(([name]) => latestRead.current.get(name) === sequence);
+    if (!current.length) return false;
     const nextErrors = {};
 
     results.forEach((result, index) => {
       const [name, , apply] = requests[index];
+      if (latestRead.current.get(name) !== sequence) return;
 
       if (result.status === 'fulfilled') {
         apply(result.value);
@@ -425,7 +415,7 @@ export default function App() {
 
     setErrors(previous => {
       const next = {...previous};
-      for (const [name] of requests) delete next[name];
+      for (const [name] of current) delete next[name];
       return {...next, ...nextErrors};
     });
     if (refreshBattle) setRevision(value => value + 1);
@@ -434,32 +424,15 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!loggedIn || !user?.character_id) {
-      lastDataView.current = null;
-      return;
-    }
-    if (adminOpen || revision === 0) return;
-    if (lastDataView.current === view) return;
-
-    const previous = lastDataView.current;
-    lastDataView.current = view;
-    // The initial full refresh already includes the first visible screen.
-    if (previous === null) return;
-
-    const sections = {
-      home: ['character'],
-      character: ['character', 'inventory'],
-      inventory: ['character', 'inventory', 'storage', 'cooking'],
-      shop: ['character', 'products'],
-      cooking: ['character', 'inventory', 'cooking'],
-      investigation: ['character', 'areas'],
-      gacha: ['character', 'gachas'],
-      battle: ['inventory']
-    }[view];
-    if (sections) refreshAll(sections, false);
-    // A tab entry refresh does not trigger another battle query.
+    if (!loggedIn || !user?.character_id || adminOpen) return;
+    // Direct links and tab changes use the same data requirements as post-action refreshes.
+    const sections = viewSections[view] || ['character'];
+    activeSections.current = sections;
+    refreshAll(sections, false);
+    const pending = latestRead.current;
+    return () => pending.clear();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, revision, loggedIn, user?.character_id, adminOpen]);
+  }, [view, loggedIn, user?.character_id, adminOpen]);
 
   async function login(event) {
     event.preventDefault();
@@ -474,8 +447,6 @@ export default function App() {
       setUser(data.user);
       setKey('');
       setLoggedIn(true);
-
-      await refreshAll();
     });
   }
 
@@ -630,7 +601,7 @@ export default function App() {
                             <small>{user?.username || '로그인됨'}</small>
                           </div>
                           {canAdmin && <button type="button" disabled={busy} onClick={() => {setAccountMenuOpen(false); setAdminOpen(true);}}>관리자 영역</button>}
-                          <button type="button" disabled={busy} onClick={() => {setAccountMenuOpen(false); run(refreshAll);}}>전체 상태 새로고침</button>
+                          <button type="button" disabled={busy} onClick={() => {setAccountMenuOpen(false); run(() => refreshAll(null));}}>전체 상태 새로고침</button>
                           <button type="button" className="survival-account-logout" disabled={busy} onClick={() => {setAccountMenuOpen(false); run(logout);}}>로그아웃</button>
                         </div>
                     )}
@@ -650,6 +621,7 @@ export default function App() {
 
               {!loggedIn && view === 'home' && (
                   <PublicHome
+                      authChecked={authChecked}
                       provider={provider}
                       authError={authError}
                       devKey={key}

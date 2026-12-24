@@ -7,7 +7,9 @@ import {createApp} from './app.js';
 
 export function createEdgeApi(env, {poolFactory=createEdgePool,waitUntil=globalThis.EdgeRuntime?.waitUntil?.bind(globalThis.EdgeRuntime)}={}) {
     const config = loadEdgeConfig(env);
-    const pool = poolFactory(config);
+    // Keep cron pools at their existing limits. Only concurrent HTTP requests need a second slot.
+    const poolMax = /^[123]$/.test(env.EDGE_API_POOL_MAX) ? Number(env.EDGE_API_POOL_MAX) : 2;
+    const pool = poolFactory({...config, poolMax, poolIdleMs: 15000});
     const wake=createDicePostWakeup(createEventPostJob(pool,env),waitUntil);
     const gamePool=withSystemPostWakeup(pool,keys=>{for(const key of keys)wake(key);});
     const repository = createGameRepository(gamePool,{systemFeedEnv:env});

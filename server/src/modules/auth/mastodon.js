@@ -1,3 +1,4 @@
+import {timed} from '../../shared/performance.js';
 import {Router} from 'express';
 import {randomBytes,createHash} from 'node:crypto';
 import {AppError} from '../../shared/http.js';
@@ -5,6 +6,7 @@ import {digest,readCookie,secureCookie,sessionCookie} from './oauth-session.js';
 
 const stateCookie='__Host-sangjonbap-oauth';
 export function mastodonRoutes(config,repository,sessions,{fetchImpl=fetch}={}) {
+    const requestMastodon = (...args) => timed('externalMs', () => fetchImpl(...args));
     const router=Router(),instance='https://survival-bob.site';
     let loginWindow=Date.now(),loginStarts=0;
     const fail=(code,message,status=400)=>{throw new AppError(status,code,message);};
@@ -30,14 +32,14 @@ export function mastodonRoutes(config,repository,sessions,{fetchImpl=fetch}={}) 
         if(typeof code!=='string'||!code||code.length>2048)fail('OAUTH_CODE_INVALID','인증 코드가 없습니다.');
         let identity;
         try {
-            const response=await fetchImpl(instance+'/oauth/token',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+            const response=await requestMastodon(instance+'/oauth/token',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
                 headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',
                     client_id:config.oauthClientId,client_secret:config.oauthClientSecret,redirect_uri:config.oauthRedirect,code,code_verifier:verifier})});
             if(!response.ok)throw new Error('token');
             const token=await response.json();
             if(typeof token.access_token!=='string'||!token.access_token||token.token_type?.toLowerCase()!=='bearer'||
                 typeof token.scope!=='string'||!token.scope.split(/\s+/).includes('profile'))throw new Error('token format');
-            const account=await fetchImpl(instance+'/api/v1/accounts/verify_credentials',{redirect:'error',signal:AbortSignal.timeout(10000),headers:{Authorization:`Bearer ${token.access_token}`}});
+            const account=await requestMastodon(instance+'/api/v1/accounts/verify_credentials',{redirect:'error',signal:AbortSignal.timeout(10000),headers:{Authorization:`Bearer ${token.access_token}`}});
             if(!account.ok)throw new Error('identity');
             identity=await account.json();
             if(typeof identity.id!=='string'||!/^\d{1,100}$/.test(identity.id))throw new Error('identity format');

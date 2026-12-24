@@ -19,7 +19,7 @@ import {createTrainingRepository} from '../src/modules/training/repository.js';
 const rejects = (p, code) => assert.rejects(p, e => e.code === code);
 test('PVE PostgreSQL transactions, snapshots, registration and concurrency', {skip: process.env.RUN_BATTLE_DB_TESTS !== '1'}, async t => {
     const raw = createPool(), schema = `test_pve_${randomUUID().replaceAll('-', '')}`;
-    const tables = ['area_recipe','food_grade', 'auth_user', 'game_character', 'food_config', 'item', 'inventory', 'action_log', 'system_config', 'battle', 'battle_log', 'area',
+    const tables = ['mastodon_event', 'area_recipe','food_grade', 'auth_user', 'game_character', 'food_config', 'item', 'inventory', 'action_log', 'system_config', 'battle', 'battle_log', 'area',
         'daily_reset_state', 'daily_reset_run', 'monster', 'monster_action', 'monster_drop', 'area_monster', 'investigation_result', 'investigation_reward', 'unique_discovery', 'clue',
         'recipe', 'character_recipe', 'shop_product', 'shop_purchase', 'blood_pack_purchase_day', 'storage', 'gacha', 'gacha_reward'];
     const migrated = (await raw.query("select to_regclass('public.recipe_discovery') is not null as ready")).rows[0].ready;
@@ -225,7 +225,8 @@ name: 'DEV isolated monster', description: null, image_url: null, max_hp: 100, a
             const rp = (await pool.query("insert into public.item(name,category,transferable,usable,battle_usable,use_target) values('RP','ETC',true,false,false,'NONE') returning id")).rows[0];
             await pool.query('insert into public.gacha_reward(gacha_id,item_id,quantity,weight,max_stock,remaining_stock) values($1,$2,1,17,2,2)', [g.id, rp.id]);
             const catalog = (await gacha.getGachaCatalog(other.id)).gachas;
-            assert.ok(Array.isArray(catalog[0].rewards)); assert.ok(catalog[0].rewards.every(r=>!('weight' in r)));
+            assert.ok(catalog.some(row => row.id === g.id));
+            assert.ok(catalog.every(row => !('rewards' in row) && !('weight' in row)));
             await pool.query('update public.game_character set currency=10 where id=$1', [target]);
             const drawn = await gacha.drawGacha(other.id, g.id, randomUUID());
             assert.equal(drawn.currency, 9); assert.equal('weight' in drawn.reward, false); assert.equal('totalWeight' in drawn.reward, false);

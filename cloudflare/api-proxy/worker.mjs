@@ -11,7 +11,10 @@ export async function proxy(request, env, fetchImpl = fetch) {
         return new Response('Not found', {status:404, headers:{'Cache-Control':'no-store'}});
     if (typeof env.EDGE_PROXY_SECRET !== 'string' || env.EDGE_PROXY_SECRET.length < 32)
         return new Response('Proxy unavailable', {status:503, headers:{'Cache-Control':'no-store'}});
+    // Both the URL and the request headers can override Supabase's region.
+    if (url.searchParams.has('forceFunctionRegion')) url.searchParams.delete('forceFunctionRegion');
     const headers = new Headers(request.headers);
+    headers.set('x-region', 'ap-northeast-1');
     for (const name of ['host','x-sangjonbap-proxy','forwarded','x-forwarded-host','x-forwarded-proto']) headers.delete(name);
     headers.set('x-sangjonbap-proxy', env.EDGE_PROXY_SECRET);
     try {

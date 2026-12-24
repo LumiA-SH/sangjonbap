@@ -1,3 +1,4 @@
+import {timed} from '../../shared/performance.js';
 import {Buffer} from 'node:buffer';
 import {createHash} from 'node:crypto';
 import {AppError} from '../../shared/http.js';
@@ -25,7 +26,7 @@ export function createSystemFeedRepository(pool,{fetcher=fetch,now=Date.now,env=
  async function json(path){
   if(now()<retryAt)throw unavailable();
   try{
-   const response=await fetcher(instance+path,{redirect:'error',signal:AbortSignal.timeout(5000),headers:{Accept:'application/json',...(token?{Authorization:`Bearer ${token}`}:{})}});
+   const response=await timed('externalMs', () => fetcher(instance+path,{redirect:'error',signal:AbortSignal.timeout(5000),headers:{Accept:'application/json',...(token?{Authorization:`Bearer ${token}`}:{})}}));
    if(!response.ok){if([401,403].includes(response.status))throw new AppError(503,'SYSTEM_FEED_AUTH_REQUIRED','시스템 계정의 게시글 조회 권한을 확인해야 합니다.');if(response.status===429)retryAt=now()+Math.max(60000,Math.min(3600000,(Number(response.headers.get('retry-after'))||60)*1000));throw unavailable();}
    const text=await response.text();if(text.length>1000000)throw unavailable();return JSON.parse(text);
   }catch(error){if(error instanceof AppError)throw error;throw unavailable();}
