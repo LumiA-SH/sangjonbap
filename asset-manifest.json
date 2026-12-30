@@ -1,13 +1,15 @@
 {
   "files": {
-    "main.css": "/static/css/main.54e76053.css",
-    "main.js": "/static/js/main.4aba7442.js",
+    "main.css": "/static/css/main.82f1dd87.css",
+    "main.js": "/static/js/main.9c2c3c29.js",
     "static/media/피1.png": "/static/media/피1.3201e6274b0c521ffec5.png",
     "static/media/background-pattern.svg": "/static/media/background-pattern.39a5ebd1b3ce594076c9.svg",
-    "index.html": "/index.html"
+    "index.html": "/index.html",
+    "main.82f1dd87.css.map": "/static/css/main.82f1dd87.css.map",
+    "main.9c2c3c29.js.map": "/static/js/main.9c2c3c29.js.map"
   },
   "entrypoints": [
-    "static/css/main.54e76053.css",
-    "static/js/main.4aba7442.js"
+    "static/css/main.82f1dd87.css",
+    "static/js/main.9c2c3c29.js"
   ]
 }
