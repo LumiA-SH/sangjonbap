@@ -22,6 +22,7 @@ export function createVerificationApi(env, options = {}) {
         MASTODON_CLIENT_SECRET:'VERIFICATION_DISABLED'}, options);
     const oauthMethods = new Map([
         ['/api/auth/config','GET'], ['/api/auth/me','GET'], ['/api/auth/logout','POST'],
+        ['/api/auth/mastodon/avatar','POST'], ['/api/auth/mastodon/avatar/reauth','POST'],
         ['/api/auth/mastodon/login','GET'], ['/api/auth/mastodon/callback','GET']
     ]);
     const verificationOrigin = env.VERIFICATION_FRONTEND_ORIGIN;
@@ -45,7 +46,7 @@ export function createVerificationApi(env, options = {}) {
         }
         if (req.method === 'OPTIONS') {
             if (!origin) throw new AppError(403, 'ORIGIN_DENIED', '출처가 필요합니다.');
-            res.set('Access-Control-Allow-Methods', ((adminEnabled && isAdminPath(req.path))||(gameTestingEnabled&&isGamePath(req.path))) && origin === runtime.config.origin ? 'GET, HEAD, POST, PATCH, PUT, DELETE, OPTIONS' : oauthEnabled && req.path === '/api/auth/logout' && origin === runtime.config.origin ? 'POST, OPTIONS' : 'GET, OPTIONS');
+            res.set('Access-Control-Allow-Methods', ((adminEnabled && isAdminPath(req.path))||(gameTestingEnabled&&isGamePath(req.path))) && origin === runtime.config.origin ? 'GET, HEAD, POST, PATCH, PUT, DELETE, OPTIONS' : oauthEnabled && oauthMethods.get(req.path) === 'POST' && origin === runtime.config.origin ? 'POST, OPTIONS' : 'GET, OPTIONS');
             res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Edge-Verification-Key');
             return res.sendStatus(204);
         }

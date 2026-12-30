@@ -1,3 +1,4 @@
+import useAvatarRecovery from './useAvatarRecovery';
 import {trainingSummary} from './dev/actionPresentation';
 import EventFeed from './public/EventFeed';
 import RequestLoading from './api/RequestLoading';
@@ -50,7 +51,7 @@ function NavIcon({name, className = ''}) {
   );
 }
 
-function GameImage({src, alt, className}) {
+function GameImage({src, alt, className, onFailure}) {
   const [imageSrc, setImageSrc] = useState(src || FALLBACK_IMAGE);
 
   useEffect(() => {
@@ -60,6 +61,7 @@ function GameImage({src, alt, className}) {
   function handleImageError() {
     if (imageSrc !== FALLBACK_IMAGE) {
       setImageSrc(FALLBACK_IMAGE);
+      onFailure?.(imageSrc);
     }
   }
 
@@ -535,6 +537,7 @@ export default function App() {
     ['AP', character.ap, character.max_ap]
   ] : [];
 
+  const avatarRecovery = useAvatarRecovery(character, setCharacter, loggedIn && provider === 'mastodon', busy);
   const characterImage = character?.image_url || character?.profile_image_url || user?.avatar_url || null;
   const currentTime = now.toLocaleTimeString('ko-KR', {hour: '2-digit', minute: '2-digit', hour12: false});
   const currentDate = now.toLocaleDateString('ko-KR', {year: 'numeric', month: 'long', day: 'numeric', weekday: 'short'});
@@ -652,13 +655,14 @@ export default function App() {
                     <DashboardCard title="SURVIVOR ID" subtitle={`#${String(character?.id ?? '---').padStart(3, '0')}`} className="survival-profile">
                       <div className="survival-profile-body">
                         <div className="survival-identity">
-                          <GameImage src={characterImage} alt={`${character?.name || '생존자'} 프로필`} className="survival-avatar"/>
+                          <GameImage key={avatarRecovery.reload} src={characterImage} onFailure={avatarRecovery.recover} alt={`${character?.name || '생존자'} 프로필`} className="survival-avatar"/>
 
                           <div className="survival-identity-info">
                             <div className="survival-identity-name">{character?.name || '불러오는 중'}</div>
                             <span className="survival-role-badge">{character?.role || '생존자'}</span>
                             <p>헌터등급 <b>{character?.hunter_grade ?? '-'}</b> <span className="survival-divider">|</span> 이능등급 <b>{character?.ability_grade ?? '-'}</b></p>
                             <p>상태: <strong>{characterStateText(character,anemiaPolicy)}</strong></p>
+                            {avatarRecovery.notice}
                           </div>
                         </div>
 
@@ -759,7 +763,7 @@ export default function App() {
               )}
 
               {['world', 'system', 'schedule'].includes(view) && <GuidePage key={view} kind={view}/>}
-              {view === 'roster' && <CharacterDirectory recordId={route.record} onOpen={record => go({admin: false, tab: 'roster', record})} onBack={() => go({admin: false, tab: 'roster'})} canReadDetails={loggedIn && !!user?.character_id}/>}
+              {view === 'roster' && <CharacterDirectory updatedAvatar={avatarRecovery.updated} recordId={route.record} onOpen={record => go({admin: false, tab: 'roster', record})} onBack={() => go({admin: false, tab: 'roster'})} canReadDetails={loggedIn && !!user?.character_id}/>}
               {loggedIn && !user?.character_id && <CharacterCreationPanel/>}
 
               {loggedIn && user?.character_id && view === 'dice' && (
@@ -772,6 +776,7 @@ export default function App() {
                   <>
                     <div className="survival-page" style={display('character')}>
                       <CharacterWorkspace
+                          avatarRecovery={avatarRecovery}
                           character={character}
                           inventory={inventory}
                           error={errors.character}

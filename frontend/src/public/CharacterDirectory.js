@@ -8,8 +8,10 @@ import './public.css';
 
 const FALLBACK_AVATAR=publicAsset('assets/decor/icon-user.svg');
 
-function CharacterAvatar({character,large=false}) {
-    const source=character?.profile_image_url||character?.image_url||'';
+function CharacterAvatar({character,large=false,updatedAvatar}) {
+    const original=character?.profile_image_url||character?.image_url||'';
+    const source=updatedAvatar && String(updatedAvatar.id)===String(character?.id) && updatedAvatar.source===original
+        ? updatedAvatar.replacement : original;
     const [failed,setFailed]=useState(false);
 
     useEffect(()=>{
@@ -60,6 +62,7 @@ function CharacterInformation({character}) {
 }
 
 export default function CharacterDirectory({
+                                               updatedAvatar,
                                                recordId,
                                                onOpen,
                                                onBack,
@@ -181,7 +184,7 @@ export default function CharacterDirectory({
                     {record&&(
                         <>
                             <div className="public-character-detail-profile">
-                                <CharacterAvatar character={record} large/>
+                                <CharacterAvatar updatedAvatar={updatedAvatar} character={record} large/>
 
                                 <div className="public-character-detail-information">
                                     <span className="badge">SURVIVOR PROFILE</span>
@@ -234,7 +237,7 @@ export default function CharacterDirectory({
                         <ul className="public-character-list">
                             {rows.map(character=>(
                                 <li key={character.id} className="public-character-item">
-                                    <CharacterAvatar character={character}/>
+                                    <CharacterAvatar updatedAvatar={updatedAvatar} character={character}/>
 
                                     <div className="public-character-info">
                                         <button

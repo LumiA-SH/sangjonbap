@@ -1,3 +1,4 @@
+import useAvatarRecovery from '../useAvatarRecovery';
 import CookingPanel from '../dev/CookingPanel';
 import InventoryPanel from '../dev/InventoryPanel';
 import {statName, trainingSummary} from '../dev/actionPresentation';
@@ -32,7 +33,7 @@ import CharacterDirectory from './CharacterDirectory';
 import AnemiaNotice,{anemiaText,AnemiaPolicyContext} from './AnemiaNotice';
 import ContentAdminPanel from '../admin/ContentAdminPanel';
 import {api,subscribeApiPending} from '../api/client';
-jest.mock('../api/client',()=>({api:jest.fn(),subscribeApiPending:jest.fn()}));
+jest.mock('../api/client',()=>({api:jest.fn(),apiUrl:path=>'/api'+path,subscribeApiPending:jest.fn()}));
 let div,root;beforeEach(()=>{subscribeSystemFeed.mockImplementation(()=>()=>{});global.IS_REACT_ACT_ENVIRONMENT=true;api.mockReset();window.confirm=jest.fn(()=>true);Object.defineProperty(global,'crypto',{configurable:true,value:{randomUUID:()=> '12345678-1234-4234-8234-123456789012'}});div=document.createElement('div');root=createRoot(div);});afterEach(async()=>{await act(async()=>root.unmount());});
 const button=t=>[...div.querySelectorAll('button')].find(b=>b.textContent===t);
 test('unregistered content, retry and plain text safety',async()=>{
@@ -795,4 +796,57 @@ test('unpublished running schedule stays empty even with old event responses', a
  expect(div.querySelector('.calendar-events')).toBeNull();
  expect(div.querySelector('.calrow .event')).toBeNull();
  expect(div.textContent).not.toContain(event.title);
+});
+
+function AvatarFixture({character, update}) {
+ const {recover, notice} = useAvatarRecovery(character, update, true, false);
+ return <><img alt="테스트 인장" src={character.profile_image_url} onError={()=>recover(character.profile_image_url)}/>{notice}</>;
+}
+
+test('broken portraits trigger one background lookup and preserve intervening game updates',async()=>{
+ const character={id:'7',profile_image_url:'https://example.test/old.png',hp:99};
+ const update=jest.fn();
+ const render=async value=>act(async()=>root.render(<AvatarFixture character={value} update={update}/>));
+ await render(character);
+ expect(api).not.toHaveBeenCalled();
+ api.mockResolvedValueOnce({id:'7',profile_image_url:'https://example.test/new.png'});
+ await act(async()=>{
+  Simulate.error(div.querySelector('img'));
+  Simulate.error(div.querySelector('img'));
+ });
+ expect(api).toHaveBeenCalledTimes(1);
+ expect(api).toHaveBeenCalledWith('/auth/mastodon/avatar',{method:'POST',background:true});
+ const merge=update.mock.calls[0][0];
+ const changed=merge({...character,hp:45});
+ expect(changed).toEqual({...character,hp:45,profile_image_url:'https://example.test/new.png'});
+ expect(merge({...character,id:'8'}).profile_image_url).toBe(character.profile_image_url);
+ await render(changed);
+ await act(async()=>Simulate.error(div.querySelector('img')));
+ expect(api).toHaveBeenCalledTimes(1);
+ expect(div.querySelector('button').textContent).toBe('인장 다시 불러오기');
+});
+
+test('legacy sessions offer avatar-only reauthorization on failure, without forced navigation',async()=>{
+ const update=jest.fn();
+ const character={id:'9',profile_image_url:'https://example.test/expired.png'};
+ api.mockRejectedValueOnce(Object.assign(Error('expired'),{code:'AVATAR_REAUTH_REQUIRED'}));
+ await act(async()=>root.render(<AvatarFixture character={character} update={update}/>));
+ await act(async()=>Simulate.error(div.querySelector('img')));
+ expect(div.querySelector('form').getAttribute('action')).toBe('/api/auth/mastodon/avatar/reauth');
+ expect(div.querySelector('form').method).toBe('post');
+ expect(div.textContent).toContain('마스토돈 인장 재인증');
+ expect(update).not.toHaveBeenCalled();
+});
+
+test('unchanged avatar retries the image once without a request loop',async()=>{
+ const character={id:'22',profile_image_url:'https://example.test/same.png'};
+ const update=jest.fn();
+ api.mockResolvedValueOnce(character);
+ await act(async()=>root.render(<AvatarFixture character={character} update={update}/>));
+ await act(async()=>Simulate.error(div.querySelector('img')));
+ expect(div.querySelector('button')).toBeNull();
+ await act(async()=>Simulate.error(div.querySelector('img')));
+ expect(div.textContent).toContain('인장 다시 불러오기');
+ expect(api).toHaveBeenCalledTimes(1);
+ expect(update).not.toHaveBeenCalled();
 });

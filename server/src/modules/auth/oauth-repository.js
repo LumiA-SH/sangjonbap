@@ -1,6 +1,16 @@
 import {sessionLifetimeSeconds} from './oauth-session.js';
 import {AppError} from '../../shared/http.js';
 
+function avatarUrl(profile) {
+    for(const value of [profile.avatar,profile.avatar_static]){
+        try {
+            const url=new URL(value);
+            if(url.protocol==='https:'&&!url.username&&!url.password)return url.href;
+        } catch { /* Try the static avatar if available. */ }
+    }
+    return null;
+}
+
 export function createOAuthRepository(pool) {
     return {
         async saveOAuthState(stateHash,browserHash) {
@@ -29,8 +39,7 @@ export function createOAuthRepository(pool) {
                 // Profile data comes only from the verified Mastodon response, never request input.
                 const name=(typeof profile.display_name==='string'&&profile.display_name.trim())||
                     (typeof profile.username==='string'&&profile.username.trim())||accountId;
-                let avatar=null;
-                try {const url=new URL(profile.avatar);if(url.protocol==='https:'&&!url.username&&!url.password)avatar=url.href;}catch{}
+                const avatar=avatarUrl(profile);
                 if(!user.character_id){
                     const character=(await c.query(`insert into public.game_character
                         (name,profile_image_url,hunter_grade,has_ability,atk,def,agi,initial_setup_complete)
@@ -45,6 +54,21 @@ export function createOAuthRepository(pool) {
                 await c.query('commit');return user;
             } catch(error){await c.query('rollback');throw error;}
             finally{c.release();}
+        },
+        async refreshOAuthAvatar(sessionHash,instance,accountId,profile) {
+            const avatar=avatarUrl(profile);
+            if(!avatar)throw new AppError(502,'AVATAR_INVALID','마스토돈 인장 주소를 확인하지 못했습니다.');
+            // Recheck the live session and account link after the external call. Do not sync name or game data.
+            const result=await pool.query(`update public.game_character c set profile_image_url=$1
+                from public.auth_user u join public.auth_session s on s.user_id=u.id
+                where s.token_hash=$2 and s.expires_at>clock_timestamp() and u.is_active
+                  and u.character_id=c.id and u.mastodon_account_id=$3
+                  and lower(rtrim(u.mastodon_instance,'/'))=any($4::text[])
+                returning c.id::text,c.profile_image_url,
+                    floor(extract(epoch from s.expires_at-clock_timestamp()))::int as remaining`,
+                [avatar,sessionHash,accountId,[instance,`https://${instance}`]]);
+            if(!result.rows.length)throw new AppError(409,'AVATAR_ACCOUNT_MISMATCH','연결된 마스토돈 계정으로 인증해 주세요.');
+            return result.rows[0];
         },
         async saveOAuthSession(hash,userId) {
             await pool.query('delete from public.auth_session where expires_at<=clock_timestamp()');

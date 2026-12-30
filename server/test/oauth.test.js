@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {AppError} from '../src/shared/http.js';
 import assert from 'node:assert/strict';
 import {createApp} from '../src/app.js';
 import {loadConfig} from '../src/config/env.js';
@@ -12,7 +13,15 @@ provider: 'mastodon', nodeEnv: 'production', mode: 'supabase', origin: 'https://
 async function fixture(t) {
     const states = new Map(), sessions = new Map(), user = {id: '1', role: 'USER', is_active: true, character_id: null};
     let fail = false, exchangeCount = 0, resolveFail = false;
+    const updates = [];
+    let account = '123';
     const repo = {
+        async refreshOAuthAvatar(hash, instance, id, profile) {
+            assert.equal(instance, 'survival-bob.site');
+            if (!sessions.has(hash) || id !== '123') throw new AppError(409, 'AVATAR_ACCOUNT_MISMATCH', 'Wrong account');
+            updates.push(profile.avatar);
+            return {id:user.character_id, profile_image_url:profile.avatar, remaining:500};
+        },
         async saveOAuthState(hash, browser) {states.set(hash, browser);},
         async consumeOAuthState(hash, browser) {if (states.get(hash) !== browser) return false; states.delete(hash); return true;},
         async resolveOAuthUser(instance, id) {if (resolveFail) throw new Error('private-db-error'); assert.equal(instance, 'survival-bob.site'); assert.equal(id, '123'); return {...user};},
@@ -31,7 +40,7 @@ async function fixture(t) {
         }
         assert.equal(url, 'https://survival-bob.site/api/v1/accounts/verify_credentials');
         assert.equal(options.headers.Authorization, 'Bearer private-fixture-token');
-        return Response.json({id: '123', username: 'BOB_ADMIN'});
+        return Response.json({id: account, username: 'BOB_ADMIN', avatar:'https://example.test/current.png'});
     };
     const server = createApp(config, repo, {fetchImpl}).listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r));
     t.after(() => new Promise(r => server.close(r)));
@@ -45,7 +54,7 @@ const r = await request('/auth/mastodon/login'); const url = new URL(r.headers.g
         assert.equal(url.searchParams.get('code_challenge'), createHash('sha256').update(verifier).digest('base64url'));
         return {cookie, path: '/auth/mastodon/callback?code=fixture-code&state=' + url.searchParams.get('state')};    
 }
-    return {request, begin, user, states, sessions, setFail: v => {fail = v;}, count: () => exchangeCount, setResolveFail: () => {resolveFail = true;}};
+    return {request, begin, user, states, sessions, updates, setAccount: id => {account = id;}, setFail: v => {fail = v;}, count: () => exchangeCount, setResolveFail: () => {resolveFail = true;}};
 }
 test('OAuth binds browser/state/PKCE, rotates session, respects role and logs out', async t => {
     const f = await fixture(t), first = await f.begin();
@@ -112,4 +121,69 @@ test('unexpected callback errors and malformed codes redirect without leaking re
     const response = await f.request(b.path + '&returnTo=https://evil.example', {headers: {Cookie: b.cookie}});
     assertCallbackError(response, 'OAUTH_LOGIN_FAILED');
     assert.ok(!(await response.text()).includes('private-db-error')); assert.equal(f.sessions.size, 0);
+});
+
+test('broken avatar recovers with a sealed session-bound credential and no other profile writes', async t => {
+    const f = await fixture(t);
+    f.user.character_id = '5';
+    const login = async () => {
+        const start = await f.begin();
+        const res = await f.request(start.path, {headers: {Cookie: start.cookie}});
+        const raw = res.headers.get('set-cookie');
+        assert.ok(!raw.includes('private-fixture-token'));
+        const avatar = raw.match(/__Host-sangjonbap-avatar=[A-Za-z0-9_-]+/)[0];
+        const cookie = raw.match(/__Host-sangjonbap-session=[a-f0-9]{64}/)[0];
+        assert.ok(res.headers.getSetCookie().some(value => value.startsWith('__Host-sangjonbap-avatar=') && value.includes('HttpOnly; Secure; SameSite=Lax')));
+        return {avatar, cookie};
+    };
+    const a = await login(), b = await login();
+    const post = (Cookie, Origin = config.origin) => f.request('/auth/mastodon/avatar', {
+        method: 'POST', headers: {Origin, Cookie, 'Content-Type': 'application/json'},
+        body: JSON.stringify({id: '999', avatar: 'https://invalid.test/injected'})
+    });
+    assert.equal((await post(a.avatar)).status, 401);
+    assert.equal((await post(a.cookie + '; ' + a.avatar, 'https://other.test')).status, 403);
+    for (const cookies of [a.cookie, a.cookie + '; ' + b.avatar, a.cookie + '; ' + a.avatar + 'abc']) {
+        assert.equal((await (await post(cookies)).json()).error.code, 'AVATAR_REAUTH_REQUIRED');
+    }
+    assert.equal(f.updates.length, 0);
+    const response = await post(a.cookie + '; ' + a.avatar);
+    const body = await response.json();
+    assert.deepEqual(body.data, {id: '5', profile_image_url: 'https://example.test/current.png'});
+    assert.equal(f.updates.length, 1);
+    assert.equal((await post(a.cookie + '; ' + a.avatar)).status, 429);
+    assert.equal(f.updates.length, 1);
+    const logout = await f.request('/auth/logout', {method:'POST', headers:{Origin:config.origin,Cookie:a.cookie}});
+    assert.match(logout.headers.get('set-cookie'), /__Host-sangjonbap-avatar=;/);
+    assert.equal((await post(a.cookie + '; ' + a.avatar)).status, 401);
+});
+
+test('existing session can reauthorize only the linked avatar without switching game accounts', async t => {
+    const f = await fixture(t);
+    f.user.character_id = '5';
+    const login = await f.begin();
+    const response = await f.request(login.path, {headers: {Cookie: login.cookie}});
+    const cookie = response.headers.get('set-cookie').match(/__Host-sangjonbap-session=[a-f0-9]{64}/)[0];
+    async function refresh(session = cookie) {
+        const start = await f.request('/auth/mastodon/avatar/reauth', {method: 'POST', headers:{Origin:config.origin, Cookie:cookie}});
+        assert.equal(start.status, 303);
+        const url = new URL(start.headers.get('location'));
+        assert.equal(url.searchParams.get('scope'), 'profile');
+        const proof = start.headers.get('set-cookie').split(';')[0];
+        return f.request('/auth/mastodon/callback?code=fixture-code&state=' + url.searchParams.get('state'),
+            {headers:{Cookie:proof + '; ' + session}});
+    }
+    assert.match((await refresh('')).headers.get('location'), /#game\/character\?avatar=failed$/);
+    assert.equal(f.updates.length, 0);
+    f.setAccount('321');
+    assert.match((await refresh()).headers.get('location'), /#game\/character\?avatar=mismatch$/);
+    assert.equal(f.updates.length, 0);
+    f.setAccount('123');
+    const refreshed = await refresh();
+    assert.equal(refreshed.headers.get('location'), config.origin + '/#game/character');
+    assert.match(refreshed.headers.get('set-cookie'), /__Host-sangjonbap-avatar=/);
+    assert.doesNotMatch(refreshed.headers.get('set-cookie'), /__Host-sangjonbap-session=/);
+    assert.equal(f.updates.length, 1);
+    assert.equal(f.sessions.size, 1);
+    assert.equal((await f.request('/auth/me', {headers:{Cookie:cookie}})).status, 200);
 });

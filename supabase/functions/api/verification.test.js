@@ -84,6 +84,9 @@ test('OAuth-only deployment allows exact auth routes, retains all game and proxy
  const callback=await call('/api/auth/mastodon/callback?state=bad&code=private');assert.equal(callback.status,303);assert.equal(callback.headers.get('location'),'https://survivalbob.site/#oauth_error=OAUTH_STATE_INVALID');
  const cookie='__Host-sangjonbap-session='+'b'.repeat(64);
  assert.equal((await call('/api/auth/me',{headers:{...headers,Cookie:cookie}})).status,200);
+ assert.equal((await call('/api/auth/mastodon/avatar',{method:'POST',headers:{...headers,Cookie:cookie}})).status,409);
+ assert.equal((await call('/api/auth/mastodon/avatar',{method:'POST',headers})).status,401);
+ assert.equal((await call('/api/auth/mastodon/avatar/reauth',{method:'POST',headers:{...headers,Cookie:cookie}})).status,303);
  assert.equal((await call('/api/auth/logout',{method:'POST',headers:{...headers,Cookie:cookie}})).status,200);assert.equal(revokes,1);
  assert.equal((await call('/api/auth/logout',{method:'POST',headers:{'x-sangjonbap-proxy':env.EDGE_PROXY_SECRET,Cookie:cookie}})).status,403);
  for(const path of ['/api/shop/products','/api/admin/items','/api/auth/dev/login','/api/auth/config/','/api/auth/%63onfig'])for(const method of ['GET','POST'])assert.equal((await call(path,{method})).status,401,path);

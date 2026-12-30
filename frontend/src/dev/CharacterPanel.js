@@ -26,6 +26,7 @@ function ResourceMeter({label, value, max}) {
 }
 
 export default function CharacterPanel({
+                                         avatarRecovery,
                                          character,
                                          error,
                                          busy,
@@ -49,7 +50,7 @@ export default function CharacterPanel({
 
   useEffect(() => {
     setImageFailed(false);
-  }, [imageUrl]);
+  }, [imageUrl, avatarRecovery?.reload]);
 
   async function changeAp(delta) {
     const data = await api('/characters/me/resources', {
@@ -128,7 +129,10 @@ export default function CharacterPanel({
                   <img
                       src={avatar}
                       alt={`${character.name} 프로필 이미지`}
-                      onError={() => setImageFailed(true)}
+                      onError={() => {
+                        setImageFailed(true);
+                        if (!isFallback) avatarRecovery?.recover(imageUrl);
+                      }}
                   />
                 </div>
 
@@ -160,6 +164,7 @@ export default function CharacterPanel({
                                 </strong></span>
                   </div>
 
+                  {avatarRecovery?.notice}
                   {character.in_active_battle && (
                       <p className="survival-character-battle-warning">
                         진행 중인 전투가 있습니다. 전투 행동 및 조회만 가능합니다.

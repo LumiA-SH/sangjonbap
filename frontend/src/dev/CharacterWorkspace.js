@@ -5,6 +5,7 @@ import CoinTransferPanel from './CoinTransferPanel';
 import './CharacterWorkspace.css';
 
 export default function CharacterWorkspace({
+                                               avatarRecovery,
                                                character,
                                                inventory,
                                                error,
@@ -18,6 +19,7 @@ export default function CharacterWorkspace({
     return (
         <div className="survival-character-layout">
             <CharacterPanel
+                avatarRecovery={avatarRecovery}
                 character={character}
                 error={error}
                 busy={busy}

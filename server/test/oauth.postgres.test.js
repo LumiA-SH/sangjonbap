@@ -83,6 +83,24 @@ test('OAuth shared PostgreSQL state, identity and sessions (isolated)', {skip: p
             assert.equal((await repo.getOAuthSession(hash)).game_test_enabled, false);
             assert.equal((await pool.query("select * from public.action_log where action_type='GAME_TEST_ACCESS_CHANGE'")).rowCount, 2);
         });
+        await t.test('avatar-only synchronization checks session, linked identity and preserves all other columns', async () => {
+            const user = await repo.resolveOAuthUser('survival-bob.site', '7373', {username:'runner', avatar:'https://example.test/old.png'});
+            const hash = digest('avatar-session');
+            await repo.saveOAuthSession(hash, user.id);
+            const read = async () => (await pool.query('select * from public.game_character where id=$1', [user.character_id])).rows[0];
+            const before = await read();
+            const avatar = 'https://example.test/current.png';
+            const sync = (id, profile) => repo.refreshOAuthAvatar(hash, 'survival-bob.site', id, profile);
+            await assert.rejects(sync('123', {avatar}), {code:'AVATAR_ACCOUNT_MISMATCH'});
+            await assert.rejects(sync('7373', {avatar:'javascript:alert(1)'}), {code:'AVATAR_INVALID'});
+            assert.deepEqual(await read(), before);
+            const updated = await sync('7373', {avatar_static:avatar, display_name:'changed'});
+            assert.equal(updated.id, user.character_id);
+            assert.ok(updated.remaining > 0);
+            await repo.revokeOAuthSession(hash);
+            await assert.rejects(sync('7373', {avatar:'https://example.test/invalid.png'}), {code:'AVATAR_ACCOUNT_MISMATCH'});
+            assert.deepEqual(await read(), {...before, profile_image_url:avatar});
+        });
         await t.test('state is browser-bound, expires and can be consumed by exactly one instance', async () => {
             const state = digest('state'), browser = digest('browser'); await repo.saveOAuthState(state, browser);
             assert.equal(await repo.consumeOAuthState(state, digest('wrong')), false);
